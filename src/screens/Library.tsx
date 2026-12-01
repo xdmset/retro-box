@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { fileUrl, fmtAgo, fmtTime } from "../api";
+import { fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
-import { Cover, fitHeight, gameColors } from "../components/Cover";
+import { Cover, fitHeight, HeroCover } from "../components/Cover";
 import { IconFolder, IconGrid, IconHeart, IconLeft, IconList, IconRight, IconSearch } from "../components/Icons";
 import type { Game } from "../types";
 
@@ -85,7 +85,6 @@ export function Library() {
   }
 
   const hero = recents[0];
-  const hc = gameColors(hero.id);
   const sortOpts: [Sort, string][] = [["az", "A–Z"], ["rec", "Recientes"], ["mas", "Más jugado"], ["new", "Nuevos"]];
 
   return (
@@ -96,16 +95,17 @@ export function Library() {
           <span className="muted">{played.length ? "Por última vez jugado" : "Aún no juegas ninguno"}</span>
         </div>
         <div className="recent-row">
-          <button className="card hero" data-game-id={hero.id} style={{ background: hc.bg }} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0}>
-            {hero.cover
-              ? <img className="hero-img" src={fileUrl(hero.cover) ?? undefined} alt="" />
-              : <div className="hero-sun" style={{ background: `repeating-linear-gradient(180deg, ${hc.fg} 0 14px, transparent 14px 19px)` }} />}
-            <div className="hero-shade" />
-            <div className="hero-text">
-              <span className="hero-title">{hero.title}</span>
-              <span>{last(hero) ? `${fmtTime(secs(hero))} jugadas · ${fmtAgo(last(hero))}` : app.sys(hero.system)?.label}</span>
-            </div>
-          </button>
+          {hero.cover ? (
+            <button className="bare lift" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
+              <HeroCover image={hero.cover} fmt={app.sys(hero.system)?.fmt ?? "ps2"} h={220} />
+              <div className="hero-caption"><b>{hero.title}</b><span className="muted small">{last(hero) ? `${fmtTime(secs(hero))} jugadas · ${fmtAgo(last(hero))}` : app.sys(hero.system)?.label}</span></div>
+            </button>
+          ) : (
+            <button className="bare lift" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
+              <Cover id={hero.id} title={hero.title} fmt={app.sys(hero.system)?.fmt ?? "ps2"} h={220} image={null} />
+              <div className="hero-caption"><b>{hero.title}</b><span className="muted small">{last(hero) ? `${fmtTime(secs(hero))} jugadas · ${fmtAgo(last(hero))}` : app.sys(hero.system)?.label}</span></div>
+            </button>
+          )}
           {recents.slice(1).map((g) => (
             <button key={g.id} className="bare lift" data-game-id={g.id} onClick={() => app.openGame(g.id)} tabIndex={collapsed ? -1 : 0} aria-label={g.title}>
               <Cover id={g.id} title={g.title} fmt={app.sys(g.system)?.fmt ?? "ps2"} h={fitHeight(app.sys(g.system)?.fmt ?? "ps2", 280, 180)} image={g.cover} />

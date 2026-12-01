@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
-import { Cover, gameColors } from "../components/Cover";
+import { Cover, gameColors, HeroCover } from "../components/Cover";
 import { IconFolder, IconLeft, IconRight, IconX } from "../components/Icons";
 import type { Game, Shot } from "../types";
 
@@ -78,24 +78,11 @@ export function Journal() {
                 lastGroup = gr;
                 const fmt = app.sys(g.system)?.fmt ?? "ps2";
                 const hover = () => setBgId(g.id);
-                if (i === 0) {
-                  const c = gameColors(g.id);
-                  return (
-                    <div key={g.id} className="jitem">
-                      <span className="jgroup">{gr}</span>
-                      <button className="card hero jc" data-game-id={g.id} style={{ background: c.bg }} onMouseEnter={hover} onFocus={hover} onClick={() => app.openGame(g.id)}>
-                        {g.cover ? <img className="hero-img" src={fileUrl(g.cover) ?? undefined} alt="" /> : <div className="hero-sun" style={{ background: `repeating-linear-gradient(180deg, ${c.fg} 0 13px, transparent 13px 18px)` }} />}
-                        <div className="hero-shade" />
-                        <div className="hero-text"><span className="hero-title">{g.title}</span><span>{fmtTime(st.play_secs)} jugadas</span></div>
-                      </button>
-                    </div>
-                  );
-                }
                 return (
                   <div key={g.id} className="jitem">
                     <span className="jgroup" style={{ visibility: show ? "visible" : "hidden" }}>{gr}</span>
                     <button className="bare jc-wrap" data-game-id={g.id} aria-label={g.title} onMouseEnter={hover} onFocus={hover} onClick={() => app.openGame(g.id)}>
-                      <div className="jc"><Cover id={g.id} title={g.title} fmt={fmt} h={200} image={g.cover} /></div>
+                      <div className="jc">{i === 0 && g.cover ? <HeroCover image={g.cover} fmt={fmt} h={200} /> : <Cover id={g.id} title={g.title} fmt={fmt} h={200} image={g.cover} />}</div>
                       <span className="badge">{fmtTime(st.play_secs)}</span>
                     </button>
                   </div>

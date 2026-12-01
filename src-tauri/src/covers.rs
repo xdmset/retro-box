@@ -319,6 +319,164 @@ pub fn console_images(data_dir: &Path) -> HashMap<String, String> {
     out
 }
 
+/// Distancia de color (mayor diferencia entre canales).
+fn color_dist(p: &image::Rgba<u8>, bg: [u8; 3]) -> u8 {
+    (0..3).map(|i| p[i].abs_diff(bg[i])).max().unwrap_or(0)
+}
+
+/// Quita el fondo liso (blanco o de un solo color) de una foto: se rellena desde los bordes todo lo
+/// que se parezca al color del borde, se suavizan las orillas y se recorta al contorno del aparato.
+/// Devuelve `None` si la imagen ya tiene transparencia o si su fondo no es liso (foto con escenario).
+pub fn remove_background(img: &image::RgbaImage) -> Option<image::RgbaImage> {
+    // Diferencias de color: hasta SOFT es fondo puro; de SOFT a HARD, fondo con artefactos (semitransparente);
+    // en la orilla del aparato, de SOFT a EDGE se mezcla para no dejar un halo blanco.
+    const SOFT: u8 = 10;
+    const HARD: u8 = 26;
+    const EDGE: u8 = 70;
+    let (w, h) = img.dimensions();
+    if w < 3 || h < 3 {
+        return None;
+    }
+    let border: Vec<(u32, u32)> = (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).chain((1..h - 1).flat_map(|y| [(0, y), (w - 1, y)])).collect();
+    let transparent = border.iter().filter(|&&(x, y)| img.get_pixel(x, y)[3] < 250).count();
+    if transparent * 4 > border.len() {
+        return None;
+    }
+    // Color de fondo: mediana de cada canal en el borde.
+    let mut bg = [0u8; 3];
+    for (c, v) in bg.iter_mut().enumerate() {
+        let mut vals: Vec<u8> = border.iter().map(|&(x, y)| img.get_pixel(x, y)[c]).collect();
+        vals.sort_unstable();
+        *v = vals[vals.len() / 2];
+    }
+    let near = border.iter().filter(|&&(x, y)| color_dist(img.get_pixel(x, y), bg) <= HARD).count();
+    if near * 10 < border.len() * 7 {
+        return None;
+    }
+
+    // Relleno por inundación desde los bordes.
+    let idx = |x: u32, y: u32| (y * w + x) as usize;
+    let mut is_bg = vec![false; (w * h) as usize];
+    let mut stack: Vec<(u32, u32)> = Vec::new();
+    for &(x, y) in &border {
+        if color_dist(img.get_pixel(x, y), bg) <= HARD && !is_bg[idx(x, y)] {
+            is_bg[idx(x, y)] = true;
+            stack.push((x, y));
+        }
+    }
+    while let Some((x, y)) = stack.pop() {
+        let around = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)];
+        for (nx, ny) in around {
+            if nx < w && ny < h && !is_bg[idx(nx, ny)] && color_dist(img.get_pixel(nx, ny), bg) <= HARD {
+                is_bg[idx(nx, ny)] = true;
+                stack.push((nx, ny));
+            }
+        }
+    }
+
+    // Huecos cerrados (entre el cable y el control, por ejemplo): zonas grandes de fondo puro que el
+    // relleno desde los bordes no alcanza. Los brillos del plástico son pequeños y se quedan.
+    let min_hole = ((w * h) as usize / 1000).max(64);
+    let mut seen = is_bg.clone();
+    for y in 0..h {
+        for x in 0..w {
+            if seen[idx(x, y)] || color_dist(img.get_pixel(x, y), bg) > SOFT {
+                continue;
+            }
+            let mut region = vec![(x, y)];
+            seen[idx(x, y)] = true;
+            let mut i = 0;
+            while i < region.len() {
+                let (cx, cy) = region[i];
+                i += 1;
+                for (nx, ny) in [(cx.wrapping_sub(1), cy), (cx + 1, cy), (cx, cy.wrapping_sub(1)), (cx, cy + 1)] {
+                    if nx < w && ny < h && !seen[idx(nx, ny)] && color_dist(img.get_pixel(nx, ny), bg) <= HARD {
+                        seen[idx(nx, ny)] = true;
+                        region.push((nx, ny));
+                    }
+                }
+            }
+            if region.len() >= min_hole {
+                for (rx, ry) in region {
+                    is_bg[idx(rx, ry)] = true;
+                }
+            }
+        }
+    }
+
+    // Transparencia: el fondo desaparece; las orillas se mezclan quitando el color del fondo.
+    let mut out = img.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let p = *img.get_pixel(x, y);
+            let d = color_dist(&p, bg);
+            let alpha = if is_bg[idx(x, y)] {
+                (d.saturating_sub(SOFT) as f32 / (HARD - SOFT) as f32).min(1.0) * 0.5
+            } else {
+                let touches = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)]
+                    .iter()
+                    .any(|&(nx, ny)| nx < w && ny < h && is_bg[idx(nx, ny)]);
+                if touches { (d.saturating_sub(SOFT) as f32 / (EDGE - SOFT) as f32).clamp(0.5, 1.0) } else { 1.0 }
+            };
+            let q = out.get_pixel_mut(x, y);
+            if alpha <= 0.0 {
+                *q = image::Rgba([0, 0, 0, 0]);
+            } else if alpha < 1.0 {
+                for c in 0..3 {
+                    let v = (p[c] as f32 - bg[c] as f32 * (1.0 - alpha)) / alpha;
+                    q[c] = v.round().clamp(0.0, 255.0) as u8;
+                }
+                q[3] = (p[3] as f32 * alpha).round() as u8;
+            }
+        }
+    }
+
+    // Recorte al contorno visible.
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (x, y, p) in out.enumerate_pixels() {
+        if p[3] > 8 {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    if x1 < x0 || y1 < y0 {
+        return None;
+    }
+    Some(image::imageops::crop_imm(&out, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image())
+}
+
+/// Guarda la foto de una consola sin fondo como `<id>.png`; si no se puede limpiar, la guarda tal cual.
+fn save_console_image(dir: &Path, id: &str, bytes: &[u8], ext: &str) -> bool {
+    if let Ok(img) = image::load_from_memory(bytes) {
+        if let Some(clean) = remove_background(&img.to_rgba8()) {
+            return clean.save_with_format(dir.join(format!("{id}.png")), image::ImageFormat::Png).is_ok();
+        }
+    }
+    std::fs::write(dir.join(format!("{id}.{ext}")), bytes).is_ok()
+}
+
+/// Quita el fondo a las fotos de consolas descargadas antes de que existiera esta limpieza (una sola vez).
+pub fn clean_console_images(data_dir: &Path) {
+    let dir = consoles_dir(data_dir);
+    let mark = dir.join(".sin-fondo");
+    if !dir.is_dir() || mark.exists() {
+        return;
+    }
+    for (id, path) in console_images(data_dir) {
+        let path = PathBuf::from(path);
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let Ok(img) = image::load_from_memory(&bytes) else { continue };
+        let Some(clean) = remove_background(&img.to_rgba8()) else { continue };
+        let target = dir.join(format!("{id}.png"));
+        if clean.save_with_format(&target, image::ImageFormat::Png).is_ok() && path != target {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    let _ = std::fs::write(mark, "");
+}
+
 /// URL de la imagen principal de un artículo (API de MediaWiki; si falla, la API REST).
 async fn wiki_image(client: &reqwest::Client, article: &str) -> Option<String> {
     let api = format!(
@@ -357,7 +515,7 @@ pub async fn download_console_images(data_dir: &Path) -> Result<(usize, usize), 
         if let Ok(img) = client.get(src).send().await {
             if img.status().is_success() {
                 if let Ok(bytes) = img.bytes().await {
-                    if std::fs::write(dir.join(format!("{id}.{ext}")), &bytes).is_ok() {
+                    if save_console_image(&dir, id, &bytes, ext) {
                         ok += 1;
                     }
                 }
@@ -386,6 +544,34 @@ mod tests {
             back: None,
             discs: vec![],
         }
+    }
+
+    #[test]
+    fn removes_plain_background() {
+        // Fondo blanco con ruido leve, un aparato gris claro con orilla oscura y un hueco blanco dentro.
+        let mut img = image::RgbaImage::from_fn(60, 40, |x, y| {
+            let n = ((x * 7 + y * 3) % 5) as u8;
+            image::Rgba([253 - n, 254 - n, 255 - n, 255])
+        });
+        for y in 10..30 {
+            for x in 10..50 {
+                let edge = x == 10 || x == 49 || y == 10 || y == 29;
+                let hole = (20..32).contains(&x) && (15..25).contains(&y);
+                if !hole {
+                    let v = if edge { 40 } else { 215 };
+                    img.put_pixel(x, y, image::Rgba([v, v, v, 255]));
+                }
+            }
+        }
+        let out = remove_background(&img).expect("debe limpiar");
+        assert_eq!(out.dimensions(), (40, 20), "recorta al aparato");
+        assert_eq!(out.get_pixel(5, 5)[3], 255, "el gris claro se conserva");
+        assert_eq!(out.get_pixel(15, 10)[3], 0, "el hueco cerrado se vuelve transparente");
+        // Una imagen que ya es transparente no se toca.
+        assert!(remove_background(&image::RgbaImage::new(20, 20)).is_none());
+        // Una foto sin fondo liso tampoco.
+        let busy = image::RgbaImage::from_fn(30, 30, |x, y| image::Rgba([(x * 8) as u8, (y * 8) as u8, 90, 255]));
+        assert!(remove_background(&busy).is_none());
     }
 
     #[test]

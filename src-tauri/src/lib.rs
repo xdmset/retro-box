@@ -359,6 +359,7 @@ pub fn run() {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("retrobox-datos"));
             std::fs::create_dir_all(&dir).ok();
             let data = Data::load(&dir);
+            covers::clean_console_images(&dir);
             // Emuladores portables: junto al ejecutable, en los recursos del instalador y en la carpeta de datos.
             let mut emu_dirs = vec![];
             if let Ok(exe) = std::env::current_exe() {

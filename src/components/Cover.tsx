@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { fileUrl } from "../api";
 
 // Caja de juego con el formato de su consola. Si hay portada real, se muestra dentro del marco;
@@ -127,6 +127,27 @@ export function Cover({ id, title, fmt, h, image, className }: Props) {
           <span>{f.label}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+// Franja impresa en el borde izquierdo del frente (logotipo, clasificación). En las tarjetas grandes se
+// recorta para que solo se vea el arte de la portada.
+const HERO_CROP: Record<string, number> = {};
+
+/** Solo la portada frontal (sin franja lateral impresa), con el tamaño de la propia imagen. */
+export function HeroCover({ image, fmt, h }: { image: string; fmt: string; h: number }) {
+  const crop = HERO_CROP[fmt] ?? 0;
+  const [ratio, setRatio] = useState(1);
+  return (
+    <div className="hero-cover" style={{ height: h, width: Math.round(h * ratio * (1 - crop)) }}>
+      <img
+        src={fileUrl(image) ?? undefined}
+        alt=""
+        draggable={false}
+        style={{ height: "100%", position: "absolute", right: 0, top: 0, maxWidth: "none" }}
+        onLoad={(e) => { const i = e.currentTarget; if (i.naturalHeight) setRatio(i.naturalWidth / i.naturalHeight); }}
+      />
     </div>
   );
 }
