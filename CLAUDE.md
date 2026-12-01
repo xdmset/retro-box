@@ -1,0 +1,55 @@
+# Retro Box — guía para Claude Code
+
+Launcher retro multiconsola, **offline**, para **Windows y Linux**. Tauri 2 (Rust) + React 19 + Vite + TypeScript.
+Todo el texto de la interfaz y los comentarios van en **español (México)**.
+
+## Comandos
+
+```bash
+npm install
+npm run app:dev            # app con recarga en vivo
+npm run app:build          # instaladores en src-tauri/target/release/bundle/
+npx tsc --noEmit           # revisar tipos del frontend
+cd src-tauri && cargo test # pruebas del backend (deben pasar todas)
+```
+
+Dependencias de Linux (Debian/Ubuntu): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libudev-dev libayatana-appindicator3-dev`.
+Windows: Rust MSVC + Build Tools de C++. El "Control inteligente de aplicaciones" de Windows 11 bloquea la compilación (error 4551); hay que desactivarlo.
+
+Versiones fijadas: el crate `tauri` resuelve a 2.12.x, así que `@tauri-apps/api` está fijado en `~2.12.5` y `@tauri-apps/cli` en `~2.12.6`. Si se actualiza uno, actualizar el otro (Tauri exige que coincidan).
+
+## Arquitectura
+
+- `src-tauri/src/systems.rs`: consolas soportadas, detección por extensión → carpeta (`PS2`, `SNES`…) → cabecera del disco (ISO GC/Wii/PS1/PS2/PSP, RVZ, BIN). `clean_title`, `region` (entiende `(USA)`, `NTSC-U`, `PAL`…), `disc_info` (`[CD1]`, `(Disc 2)`, `(Disc 1 of 3)`, `Disco 2`).
+- `library.rs`: escaneo, agrupación de varios discos en un juego (`Game.discs`, conserva el id del disco 1), búsqueda local de portadas/contraportadas (sufijos `-back`, `-full`, `(back)`, `-contraportada`…, subcarpetas `back`/`contraportadas`), imágenes elegidas a mano (`<stem>-front/-back` en la caché).
+- `emulators.rs`: 8 emuladores de código abierto (Mesen 2, mGBA, ares, RetroArch+Beetle PSX HW, PCSX2, Dolphin, PPSSPP, melonDS). Búsqueda: `emulators/<clave>/` (junto al exe, recursos del instalador o carpeta de datos) → PATH → Archivos de programa → Flatpak. Plantillas de argumentos con fichas `{rom}`, `{fs}`, `{core}`, `{ares_system}`; cada ficha se sustituye dentro de un solo argumento (rutas con espacios).
+- `covers.rs`: portadas frontales de libretro-thumbnails. El servidor `thumbnails.libretro.com` responde 404 al listar carpetas, así que se usa como respaldo el repositorio de GitHub `libretro-thumbnails/<Consola_con_guiones_bajos>` (API git/trees + raw.githubusercontent, siguiendo enlaces simbólicos). Coincidencia por título limpio + región + disco (`best_match`). Fotos de consolas desde la imagen principal del artículo de Wikipedia.
+- `gamepad.rs`: gilrs → eventos `pad` (A/B/X/Y/flechas/LB/RB/Start/Select) con repetición; se pausa mientras hay un juego abierto.
+- `store.rs`: todo se guarda en `retrobox.json` en la carpeta de datos (`%APPDATA%\com.retrobox.app` / `~/.local/share/com.retrobox.app`).
+- `lib.rs`: comandos de Tauri. `launch_game` lanza el emulador, cuenta el tiempo y emite `game-started`/`game-ended`. Para PS1 con varios discos genera un `.m3u` en `<datos>/m3u/` y comprueba que exista el núcleo.
+
+Frontend (`src/`):
+- `state.tsx`: contexto global (snapshot del backend + acciones).
+- `App.tsx`: estructura (reloj, nav, botones laterales, barra de pistas), entrada unificada control/teclado y teclado en pantalla.
+- `nav.ts`: navegación espacial por foco, modo control (`body.pad-mode`), sonidos con Web Audio.
+- `components/Cover.tsx`: caja con el formato de cada consola (franja superior, lomo, franja inferior, marco N64, cartucho NES); arte generado si no hay imagen.
+- `components/Keyboard.tsx`: teclado en pantalla (A escribe, B borra, X espacio, Y mayús, Start acepta, Select cancela).
+- `screens/`: Library (es la pantalla de inicio), Journal (Diario), Game, Settings, Profile, Players, Consoles.
+
+## Decisiones de diseño (pedidas por el usuario)
+
+- Estilo retro-moderno tipo consola, negro/blanco con tema claro y oscuro; un solo acento cian para el foco. Tipografías locales (@fontsource): Chakra Petch, Inter, Press Start 2P.
+- La Biblioteca es el inicio; botón de inicio con icono de casa; botón de ajustes con engrane.
+- Retícula de 7 columnas aprox., cajas sin recuadro, alineadas abajo. Filtro por consola en fila con flechas (sin puntos de color).
+- "Recientes" se oculta al hacer scroll en la retícula.
+- Diario estilo Cemu: tarjeta grande + cajas de igual altura, etiquetas de tiempo arriba, fondo con la portada del juego enfocado.
+- Nada de logotipos de marcas en ilustraciones propias.
+- Solo emuladores de código abierto (DuckStation descartado por su licencia).
+
+## Pendiente / ideas
+
+- Contraportadas desde internet: libretro solo tiene frentes. Opción acordada como mejor: TheGamesDB (requiere API key gratuita del usuario; poner campo en Ajustes y buscar `boxart` lado `back`). Alternativa: ScreenScraper (credenciales de desarrollador + cuenta).
+- Probar con emuladores reales los argumentos de Mesen 2/MesenCE, ares y melonDS (no verificados contra cada versión).
+- Mesen 2 continúa como MesenCE; revisar nombre del ejecutable si cambia.
+- Probar navegación con un control físico (solo se probó con teclado).
+- Firma de código para distribuir el instalador en Windows sin advertencias.

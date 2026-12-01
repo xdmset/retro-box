@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+# Los emuladores se agregan localmente; solo se versiona la guía.
+emulators/*
+!emulators/README.md

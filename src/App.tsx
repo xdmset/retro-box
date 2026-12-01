@@ -1,0 +1,250 @@
+import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { api, fileUrl, on } from "./api";
+import { blip, focusFirst, move, setPadMode, type Dir } from "./nav";
+import { useApp } from "./state";
+import { IconGear, IconHome, IconMoon, IconPad, IconPeople, IconPower, IconSun } from "./components/Icons";
+import { Library } from "./screens/Library";
+import { Journal } from "./screens/Journal";
+import { GameScreen } from "./screens/Game";
+import { SettingsScreen } from "./screens/Settings";
+import { ProfileScreen, PROFILE_COLORS } from "./screens/Profile";
+import { Players } from "./screens/Players";
+import { Consoles } from "./screens/Consoles";
+import { Keyboard, type KeyboardApi } from "./components/Keyboard";
+import type { Screen } from "./types";
+
+export interface PadInfo { id: number; name: string }
+
+function Clock() {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 10_000);
+    return () => window.clearInterval(t);
+  }, []);
+  return (
+    <div className="pill clock">
+      <span className="clock-time">{now.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+      <span className="clock-date">{now.toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" })}</span>
+    </div>
+  );
+}
+
+export default function App() {
+  const app = useApp();
+  const { snap, screen, go } = app;
+  const settings = snap.data.settings;
+  const dark = settings.theme !== "light";
+  const [pads, setPads] = useState<PadInfo[]>([]);
+  const [lastPress, setLastPress] = useState<Record<number, string>>({});
+  // Teclado en pantalla: campo de texto que se está editando con el control.
+  const [oskTarget, setOskTarget] = useState<HTMLInputElement | null>(null);
+  const oskApi = useRef<KeyboardApi | null>(null);
+  const openOsk = (el: HTMLInputElement) => { setOskTarget(el); window.setTimeout(focusFirst, 60); };
+
+  // Lista de controles conectados.
+  useEffect(() => {
+    const p = on<PadInfo[]>("pads", setPads);
+    return () => { p.then((f) => f()); };
+  }, []);
+
+  // Al cambiar de pantalla, el foco va al primer elemento si se navega con control.
+  useEffect(() => {
+    if (document.body.classList.contains("pad-mode")) window.setTimeout(focusFirst, 120);
+  }, [screen]);
+
+  // Entrada unificada: control (backend) + teclado.
+  useEffect(() => {
+    const focusedGameId = () => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-game-id]")?.dataset.gameId ?? null;
+    const handle = (b: string, source: "pad" | "key") => {
+      if (app.playing) return;
+      setPadMode(true);
+      const sounds = settings.sounds;
+      // Con el teclado en pantalla abierto, los botones escriben en vez de navegar.
+      const kb = oskApi.current;
+      if (kb && !(b === "Up" || b === "Down" || b === "Left" || b === "Right" || b === "A")) {
+        blip(b === "B" ? "back" : "ok", sounds);
+        if (b === "B") { if (source === "key") kb.cancel(); else kb.backspace(); }
+        else if (b === "X") kb.type(" ");
+        else if (b === "Y") kb.toggleCaps();
+        else if (b === "Start") kb.accept();
+        else if (b === "Select") kb.cancel();
+        return;
+      }
+      if (b === "Up" || b === "Down" || b === "Left" || b === "Right") {
+        move(b as Dir);
+        blip("move", sounds);
+        return;
+      }
+      switch (b) {
+        case "A": {
+          const el = document.activeElement as HTMLElement | null;
+          if (el instanceof HTMLInputElement && source === "pad" && !oskApi.current) { blip("ok", sounds); openOsk(el); }
+          else if (el && el !== document.body) { blip("ok", sounds); el.click(); } else focusFirst();
+          break;
+        }
+        case "B":
+          blip("back", sounds);
+          if (app.powerOpen) app.setPowerOpen(false);
+          else if (document.querySelector("[data-modal]")) window.dispatchEvent(new CustomEvent("rb-close"));
+          else if (screen !== "library") go("library");
+          break;
+        case "X": {
+          const id = focusedGameId() ?? (screen === "game" ? app.current?.id : null);
+          if (id) app.toggleFav(id);
+          break;
+        }
+        case "Y":
+          if (screen === "game") window.dispatchEvent(new CustomEvent("rb-flip"));
+          else {
+            go("library");
+            window.setTimeout(() => {
+              const s = document.getElementById("search") as HTMLInputElement | null;
+              s?.focus();
+              if (s && source === "pad") openOsk(s);
+            }, 80);
+          }
+          break;
+        case "LB":
+        case "RB": {
+          const order: Screen[] = ["library", "journal"];
+          const i = Math.max(0, order.indexOf(screen));
+          go(order[(i + (b === "RB" ? 1 : order.length - 1)) % order.length]);
+          break;
+        }
+        case "Start": {
+          const id = screen === "game" ? app.current?.id : focusedGameId();
+          if (id) app.launch(id);
+          break;
+        }
+        case "Select":
+          app.saveSettings({ ...settings, theme: dark ? "light" : "dark" });
+          break;
+      }
+    };
+    const unPad = on<{ button: string; pad: number }>("pad", (e) => {
+      setLastPress((p) => ({ ...p, [e.pad]: e.button }));
+      handle(e.button, "pad");
+    });
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.tagName === "INPUT";
+      const map: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", Escape: "B" };
+      if (!typing) Object.assign(map, { ArrowLeft: "Left", ArrowRight: "Right", Enter: "A" });
+      if (e.key === "F11") {
+        e.preventDefault();
+        const w = getCurrentWindow();
+        w.isFullscreen().then((f) => w.setFullscreen(!f));
+        return;
+      }
+      const b = map[e.key];
+      if (b) { e.preventDefault(); handle(b, "key"); }
+    };
+    const onMouse = () => setPadMode(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousemove", onMouse);
+    return () => {
+      unPad.then((f) => f());
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousemove", onMouse);
+    };
+  }, [app, screen, go, settings, dark]);
+
+  // Si se cambia de pantalla, se cierra el teclado.
+  useEffect(() => { setOskTarget(null); }, [screen]);
+
+  const rail = (s: Screen) => `rail${screen === s ? " on" : ""}`;
+  const photo = fileUrl(snap.data.profile.photo);
+  const playingGame = app.playing ? app.games.find((g) => g.id === app.playing!.id) : null;
+
+  const hints: { k: string; label: string; act: () => void }[] =
+    screen === "game"
+      ? [
+          { k: "A", label: "Jugar", act: () => app.current && app.launch(app.current.id) },
+          { k: "X", label: "Favorito", act: () => app.current && app.toggleFav(app.current.id) },
+          { k: "Y", label: "Girar caja", act: () => window.dispatchEvent(new CustomEvent("rb-flip")) },
+          { k: "B", label: "Atrás", act: () => go("library") },
+        ]
+      : screen === "library" || screen === "journal"
+        ? [
+            { k: "A", label: "Abrir", act: () => (document.activeElement as HTMLElement)?.click() },
+            { k: "X", label: "Favorito", act: () => { const id = (document.activeElement as HTMLElement)?.closest<HTMLElement>("[data-game-id]")?.dataset.gameId; if (id) app.toggleFav(id); else app.toast("Selecciona un juego primero"); } },
+            { k: "Y", label: "Buscar", act: () => { go("library"); window.setTimeout(() => document.getElementById("search")?.focus(), 80); } },
+            { k: "LB/RB", label: "Cambiar sección", act: () => go(screen === "library" ? "journal" : "library") },
+          ]
+        : [{ k: "B", label: "Biblioteca", act: () => go("library") }];
+
+  return (
+    <div className={`shell ${dark ? "theme-dark" : "theme-light"}`}>
+      {settings.scanlines && <div className="scanlines" aria-hidden="true" />}
+
+      <Clock />
+      <nav aria-label="Secciones" className="pill topnav">
+        <button className={`chip${screen === "library" ? " on" : ""}`} onClick={() => go("library")}>Biblioteca</button>
+        <button className={`chip${screen === "journal" ? " on" : ""}`} onClick={() => go("journal")}>Diario</button>
+      </nav>
+      <div className="topright">
+        <button className="pill status" onClick={() => go("players")}>
+          <span className={`led${pads.length ? "" : " off"}`} />
+          {pads.length === 1 ? "1 control" : `${pads.length} controles`}
+        </button>
+        <button className="rail" aria-label="Cambiar tema claro u oscuro" onClick={() => app.saveSettings({ ...settings, theme: dark ? "light" : "dark" })}>
+          {dark ? <IconSun /> : <IconMoon />}
+        </button>
+      </div>
+
+      <div className="rails left">
+        <button className={rail("library")} aria-label="Inicio" style={{ color: "#FF5FA2" }} onClick={() => go("library")}><IconHome size={26} /></button>
+        <button className={`${rail("profile")} avatar-rail`} aria-label="Perfil" onClick={() => go("profile")}>
+          {photo ? <img src={photo} alt="" /> : <span className="p1" style={{ color: PROFILE_COLORS[snap.data.profile.color] ?? "#E89B1E" }}>P1</span>}
+        </button>
+        <button className={rail("settings")} aria-label="Ajustes" onClick={() => go("settings")}><IconGear size={26} /></button>
+      </div>
+      <div className="rails right">
+        <button className={rail("consoles")} aria-label="Consolas" style={{ color: "var(--acc)" }} onClick={() => go("consoles")}><IconPad size={28} /></button>
+        <button className="rail" aria-label="Salir" onClick={() => app.setPowerOpen(true)}><IconPower size={26} /></button>
+        <button className={rail("players")} aria-label="Jugadores" style={{ color: "#2FBF71" }} onClick={() => go("players")}><IconPeople size={28} /></button>
+      </div>
+
+      <main key={screen} className="screen">
+        {screen === "library" && <Library />}
+        {screen === "journal" && <Journal />}
+        {screen === "game" && <GameScreen />}
+        {screen === "settings" && <SettingsScreen />}
+        {screen === "profile" && <ProfileScreen />}
+        {screen === "players" && <Players pads={pads} lastPress={lastPress} />}
+        {screen === "consoles" && <Consoles />}
+      </main>
+
+      <div className="pill hints">
+        {hints.map((h) => (
+          <button key={h.k} className="hint" onClick={h.act}><span className="key">{h.k}</span>{h.label}</button>
+        ))}
+      </div>
+
+      {oskTarget && <Keyboard target={oskTarget} onClose={() => setOskTarget(null)} bind={(api) => { oskApi.current = api; }} />}
+
+      {app.toastMsg && <div role="status" className="toast">{app.toastMsg}</div>}
+
+      {app.playing && (
+        <div className="overlay playing" data-modal>
+          <span className="eyebrow">EN JUEGO</span>
+          <h1>{playingGame?.title ?? "Juego"}</h1>
+          <p>{app.playing.emu} está abierto. Cierra el emulador para volver a Retro Box; el tiempo jugado se guarda solo.</p>
+        </div>
+      )}
+
+      {app.powerOpen && (
+        <div className="overlay dim" data-modal onClick={(e) => e.target === e.currentTarget && app.setPowerOpen(false)}>
+          <div className="pill dialog">
+            <h2>¿Salir de Retro Box?</h2>
+            <p>Tus partidas y tiempo de juego ya están guardados en esta PC.</p>
+            <div className="row">
+              <button className="btn" data-autofocus onClick={() => app.setPowerOpen(false)}>Cancelar</button>
+              <button className="btn pri" onClick={() => api.quit()}>Salir</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

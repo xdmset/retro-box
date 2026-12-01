@@ -1,0 +1,403 @@
+//! Retro Box: comandos que usa la interfaz.
+
+mod covers;
+mod emulators;
+mod gamepad;
+mod library;
+mod store;
+mod systems;
+
+use emulators::{EmuConfig, EMULATORS};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use store::{Data, Game, GameOpts, Settings};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+pub struct AppState {
+    data: Mutex<Data>,
+    dir: PathBuf,
+    /// Hay un juego abierto: se ignoran los controles en la interfaz.
+    playing: Arc<AtomicBool>,
+    /// Carpetas donde se buscan emuladores portables.
+    emu_dirs: Vec<PathBuf>,
+}
+
+impl AppState {
+    fn save(&self, d: &Data) -> Result<(), String> {
+        d.save(&self.dir)
+    }
+}
+
+#[derive(Serialize)]
+struct EmuInfo {
+    key: String,
+    name: String,
+    license: String,
+    consoles: String,
+    default_args: String,
+    config: EmuConfig,
+    /// Dónde se encontró el ejecutable (si se encontró).
+    found: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    data: Data,
+    systems: &'static [systems::SystemDef],
+    emulators: Vec<EmuInfo>,
+    data_dir: String,
+    platform: &'static str,
+    console_images: std::collections::HashMap<String, String>,
+}
+
+fn emu_infos(settings: &Settings, dirs: &[PathBuf]) -> Vec<EmuInfo> {
+    EMULATORS
+        .iter()
+        .map(|e| {
+            let cfg = settings.emulators.get(e.key).cloned().unwrap_or_default();
+            let found = emulators::resolve(e, &cfg, dirs).map(|r| r.label);
+            EmuInfo { key: e.key.into(), name: e.name.into(), license: e.license.into(), consoles: e.consoles.into(), default_args: e.args.into(), config: cfg, found }
+        })
+        .collect()
+}
+
+/// Permite que la interfaz muestre imágenes de estas carpetas (portadas, capturas, foto de perfil).
+fn allow_dirs(app: &AppHandle, s: &Settings, dir: &Path) {
+    let scope = app.asset_protocol_scope();
+    let _ = scope.allow_directory(dir, true);
+    for d in s.rom_dirs.iter().chain(s.own_covers_dir.iter()).chain(s.screenshots_dir.iter()) {
+        let _ = scope.allow_directory(d, true);
+    }
+}
+
+#[tauri::command]
+fn get_state(state: State<AppState>) -> Snapshot {
+    let data = state.data.lock().unwrap().clone();
+    let emulators = emu_infos(&data.settings, &state.emu_dirs);
+    Snapshot {
+        data,
+        systems: systems::SYSTEMS,
+        emulators,
+        data_dir: state.dir.display().to_string(),
+        console_images: covers::console_images(&state.dir),
+        platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" },
+    }
+}
+
+#[tauri::command]
+async fn scan_library(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Game>, String> {
+    let (roots, prev, own, use_own) = {
+        let d = state.data.lock().unwrap();
+        (d.settings.rom_dirs.clone(), d.library.clone(), d.settings.own_covers_dir.clone(), d.settings.covers.own)
+    };
+    let dir = state.dir.clone();
+    let games = tauri::async_runtime::spawn_blocking(move || library::scan(&roots, &prev, &dir, own.as_deref(), use_own))
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut d = state.data.lock().unwrap();
+    d.library = games.clone();
+    allow_dirs(&app, &d.settings, &state.dir);
+    state.save(&d)?;
+    Ok(games)
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<Vec<EmuInfo>, String> {
+    let mut d = state.data.lock().unwrap();
+    d.settings = settings;
+    allow_dirs(&app, &d.settings, &state.dir);
+    state.save(&d)?;
+    Ok(emu_infos(&d.settings, &state.emu_dirs))
+}
+
+#[tauri::command]
+fn toggle_favorite(state: State<AppState>, id: String) -> Result<bool, String> {
+    let mut d = state.data.lock().unwrap();
+    let fav = if d.favorites.remove(&id) { false } else { d.favorites.insert(id); true };
+    state.save(&d)?;
+    Ok(fav)
+}
+
+#[tauri::command]
+fn set_profile(state: State<AppState>, name: String, color: u8) -> Result<(), String> {
+    let mut d = state.data.lock().unwrap();
+    d.profile.name = name.chars().take(24).collect();
+    d.profile.color = color;
+    state.save(&d)
+}
+
+/// Copia la imagen elegida a la carpeta de datos y la usa como foto de perfil.
+#[tauri::command]
+fn set_profile_photo(state: State<AppState>, src: Option<String>) -> Result<Option<String>, String> {
+    let mut d = state.data.lock().unwrap();
+    if let Some(old) = d.profile.photo.take() {
+        let _ = std::fs::remove_file(old);
+    }
+    if let Some(src) = src {
+        let ext = Path::new(&src).extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
+        // Nombre nuevo cada vez para que la interfaz no muestre la versión vieja en caché.
+        let dst = state.dir.join(format!("perfil-{}.{ext}", store::now()));
+        std::fs::copy(&src, &dst).map_err(|e| format!("No se pudo copiar la imagen: {e}"))?;
+        d.profile.photo = Some(dst.display().to_string());
+    }
+    state.save(&d)?;
+    Ok(d.profile.photo.clone())
+}
+
+/// Portada ("front") o contraportada ("back") elegida a mano. `src = None` la quita.
+#[tauri::command]
+fn set_game_image(state: State<AppState>, id: String, kind: String, src: Option<String>) -> Result<Game, String> {
+    if kind != "front" && kind != "back" {
+        return Err("Tipo de imagen no válido".into());
+    }
+    let mut d = state.data.lock().unwrap();
+    let own = d.settings.own_covers_dir.clone();
+    let use_own = d.settings.covers.own;
+    let g = d.library.iter_mut().find(|g| g.id == id).ok_or("No se encontró el juego.")?;
+    library::set_manual_image(g, &state.dir, &kind, src.as_deref())?;
+    library::attach_covers(g, &state.dir, own.as_deref(), use_own);
+    let updated = g.clone();
+    state.save(&d)?;
+    Ok(updated)
+}
+
+#[tauri::command]
+fn set_game_opts(state: State<AppState>, id: String, opts: GameOpts) -> Result<(), String> {
+    let mut d = state.data.lock().unwrap();
+    d.game_opts.insert(id, opts);
+    state.save(&d)
+}
+
+#[derive(Clone, Serialize)]
+struct GameEnded {
+    id: String,
+    secs: u64,
+    error: Option<String>,
+}
+
+/// Abre el juego con su emulador y cuenta el tiempo jugado hasta que el emulador se cierra.
+#[tauri::command]
+fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<String, String> {
+    if state.playing.load(Ordering::Relaxed) {
+        return Err("Ya hay un juego abierto.".into());
+    }
+    let (program, args, cwd, emu_name) = {
+        let d = state.data.lock().unwrap();
+        let game = d.library.iter().find(|g| g.id == id).ok_or("No se encontró el juego. Vuelve a escanear la biblioteca.")?;
+        if !Path::new(&game.path).exists() {
+            return Err("El archivo del juego ya no está en su carpeta. Vuelve a escanear la biblioteca.".into());
+        }
+        let sys = systems::by_id(&game.system).ok_or("Consola desconocida.")?;
+        let def = emulators::by_key(sys.emulator).ok_or("Emulador desconocido.")?;
+        let cfg = d.settings.emulators.get(def.key).cloned().unwrap_or_default();
+        if !cfg.enabled {
+            return Err(format!("{} está desactivado. Actívalo en Ajustes.", def.name));
+        }
+        let res = emulators::resolve(def, &cfg, &state.emu_dirs)
+            .ok_or_else(|| format!("No se encontró {}. Ponlo en la carpeta \"emulators/{}\" o indica su ruta en Ajustes.", def.name, def.key))?;
+        let opts = d.game_opts.get(&id).cloned().unwrap_or_default();
+        // Juegos de varios discos: RetroArch recibe una lista .m3u para poder cambiar de disco.
+        // Los demás emuladores abren el disco 1 y cambian de disco desde su propio menú.
+        let mut rom = PathBuf::from(&game.path);
+        if game.discs.len() > 1 && def.key == "retroarch_psx" {
+            let m3u_dir = state.dir.join("m3u");
+            std::fs::create_dir_all(&m3u_dir).map_err(|e| e.to_string())?;
+            let m3u = m3u_dir.join(format!("{}.m3u", game.id));
+            std::fs::write(&m3u, game.discs.join("\n")).map_err(|e| format!("No se pudo crear la lista de discos: {e}"))?;
+            rom = m3u;
+        }
+        if def.key == "retroarch_psx" {
+            emulators::check_psx_core(&res)?;
+        }
+        let args = emulators::build_args(def, &cfg, &res, &rom, sys.ares_system, opts.fullscreen, &opts.extra_args);
+        (res.program, args, res.cwd, def.name)
+    };
+
+    let mut cmd = Command::new(&program);
+    cmd.args(&args);
+    if let Some(c) = &cwd {
+        cmd.current_dir(c);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("No se pudo abrir {emu_name}: {e}"))?;
+
+    state.playing.store(true, Ordering::Relaxed);
+    let _ = app.emit("game-started", &id);
+    let playing = state.playing.clone();
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        let status = child.wait();
+        let secs = start.elapsed().as_secs();
+        // Si el emulador se cierra en menos de 3 s casi siempre es un error de arranque.
+        let error = match &status {
+            Ok(s) if !s.success() && secs < 3 => Some(format!("{emu_name} se cerró al iniciar (código {}). Revisa la ROM, el BIOS o los argumentos en Ajustes.", s.code().unwrap_or(-1))),
+            Err(e) => Some(e.to_string()),
+            _ => None,
+        };
+        let st = app2.state::<AppState>();
+        {
+            let mut d = st.data.lock().unwrap();
+            let s = d.stats.entry(id.clone()).or_default();
+            s.launches += 1;
+            s.last_played = store::now();
+            if error.is_none() {
+                s.play_secs += secs;
+            }
+            let _ = st.save(&d);
+        }
+        playing.store(false, Ordering::Relaxed);
+        let _ = app2.emit("game-ended", GameEnded { id, secs, error });
+        if let Some(w) = app2.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    });
+    Ok(emu_name.to_string())
+}
+
+#[derive(Clone, Serialize)]
+struct CoverProgress {
+    done: usize,
+    total: usize,
+    found: usize,
+}
+
+#[derive(Serialize)]
+struct CoverSummary {
+    done: usize,
+    total: usize,
+    found: usize,
+    errors: Vec<String>,
+}
+
+/// Busca y descarga los frentes que falten desde libretro-thumbnails (una sola vez; quedan en caché).
+#[tauri::command]
+async fn download_covers(app: AppHandle, state: State<'_, AppState>) -> Result<CoverSummary, String> {
+    let (games, enabled) = {
+        let d = state.data.lock().unwrap();
+        (d.library.clone(), d.settings.covers.libretro)
+    };
+    if !enabled {
+        return Err("La descarga de portadas está desactivada en Ajustes.".into());
+    }
+    let app2 = app.clone();
+    let r = covers::download_missing(&state.dir, &games, move |done, total, found| {
+        let _ = app2.emit("covers-progress", CoverProgress { done, total, found });
+    })
+    .await?;
+    // Vuelve a asignar portadas con lo descargado.
+    {
+        let mut d = state.data.lock().unwrap();
+        let own = d.settings.own_covers_dir.clone();
+        let use_own = d.settings.covers.own;
+        for g in d.library.iter_mut() {
+            library::attach_covers(g, &state.dir, own.as_deref(), use_own);
+        }
+        state.save(&d)?;
+    }
+    Ok(CoverSummary { done: r.total, total: r.total, found: r.found, errors: r.errors })
+}
+
+/// Descarga una foto de cada consola desde Wikipedia (una sola vez).
+#[tauri::command]
+async fn download_console_images(state: State<'_, AppState>) -> Result<std::collections::HashMap<String, String>, String> {
+    let (ok, total) = covers::download_console_images(&state.dir).await?;
+    if total > 0 && ok == 0 {
+        return Err("No se pudieron descargar las imágenes. Revisa tu conexión a internet.".into());
+    }
+    Ok(covers::console_images(&state.dir))
+}
+
+#[derive(Serialize)]
+struct Shot {
+    path: String,
+    modified: u64,
+    name: String,
+}
+
+/// Últimas capturas de pantalla de la carpeta configurada.
+#[tauri::command]
+fn list_screenshots(state: State<AppState>) -> Vec<Shot> {
+    let dir = state.data.lock().unwrap().settings.screenshots_dir.clone();
+    let Some(dir) = dir else { return vec![] };
+    let mut shots: Vec<Shot> = walkdir::WalkDir::new(dir)
+        .max_depth(4)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .filter(|e| e.path().extension().and_then(|x| x.to_str()).map(|x| matches!(x.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp")).unwrap_or(false))
+        .map(|e| {
+            let modified = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            let name = e.path().file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            Shot { path: e.path().display().to_string(), modified, name }
+        })
+        .collect();
+    shots.sort_by(|a, b| b.modified.cmp(&a.modified));
+    shots.truncate(12);
+    shots
+}
+
+#[tauri::command]
+fn is_playing(state: State<AppState>) -> bool {
+    state.playing.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("retrobox-datos"));
+            std::fs::create_dir_all(&dir).ok();
+            let data = Data::load(&dir);
+            // Emuladores portables: junto al ejecutable, en los recursos del instalador y en la carpeta de datos.
+            let mut emu_dirs = vec![];
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(p) = exe.parent() {
+                    emu_dirs.push(p.join("emulators"));
+                }
+            }
+            if let Ok(res) = app.path().resource_dir() {
+                emu_dirs.push(res.join("emulators"));
+            }
+            emu_dirs.push(dir.join("emulators"));
+            allow_dirs(app.handle(), &data.settings, &dir);
+            let fullscreen = data.settings.start_fullscreen;
+            let playing = Arc::new(AtomicBool::new(false));
+            gamepad::spawn(app.handle().clone(), playing.clone());
+            app.manage(AppState { data: Mutex::new(data), dir, playing, emu_dirs });
+            if fullscreen {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_fullscreen(true);
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            scan_library,
+            save_settings,
+            toggle_favorite,
+            set_profile,
+            set_profile_photo,
+            set_game_opts,
+            set_game_image,
+            launch_game,
+            download_covers,
+            list_screenshots,
+            download_console_images,
+            is_playing,
+            quit_app
+        ])
+        .run(tauri::generate_context!())
+        .expect("error al iniciar Retro Box");
+}

@@ -1,0 +1,271 @@
+//! Emuladores de código abierto, cómo encontrarlos en Windows y Linux, y cómo armar su línea de comandos.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub struct EmuDef {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub license: &'static str,
+    pub consoles: &'static str,
+    /// Ejecutables posibles en Windows.
+    pub win_bins: &'static [&'static str],
+    /// Ejecutables posibles en Linux.
+    pub linux_bins: &'static [&'static str],
+    /// ID de Flatpak en Linux, si existe.
+    pub flatpak: Option<&'static str>,
+    /// Plantilla de argumentos. Fichas: {rom}, {fs}, {core}, {ares_system}.
+    pub args: &'static str,
+    /// Lo que se pone en {fs} cuando se pide pantalla completa.
+    pub fullscreen: &'static str,
+}
+
+pub const EMULATORS: &[EmuDef] = &[
+    EmuDef { key: "mesen", name: "Mesen 2", license: "GPL-3.0", consoles: "NES · SNES · Game Boy", win_bins: &["Mesen.exe"], linux_bins: &["Mesen", "mesen"], flatpak: None, args: "{rom} {fs}", fullscreen: "--fullscreen" },
+    EmuDef { key: "mgba", name: "mGBA", license: "MPL-2.0", consoles: "Game Boy Advance", win_bins: &["mGBA.exe"], linux_bins: &["mgba-qt", "mgba"], flatpak: Some("io.mgba.mGBA"), args: "{fs} {rom}", fullscreen: "-f" },
+    EmuDef { key: "ares", name: "ares", license: "ISC", consoles: "Mega Drive · N64", win_bins: &["ares.exe"], linux_bins: &["ares"], flatpak: Some("dev.ares.ares"), args: "{fs} --system {ares_system} {rom}", fullscreen: "--fullscreen" },
+    EmuDef { key: "retroarch_psx", name: "RetroArch + Beetle PSX", license: "GPL", consoles: "PlayStation", win_bins: &["retroarch.exe"], linux_bins: &["retroarch"], flatpak: Some("org.libretro.RetroArch"), args: "{fs} -L {core} {rom}", fullscreen: "-f" },
+    EmuDef { key: "pcsx2", name: "PCSX2", license: "GPL-3.0", consoles: "PlayStation 2", win_bins: &["pcsx2-qt.exe", "pcsx2.exe"], linux_bins: &["pcsx2-qt", "pcsx2"], flatpak: Some("net.pcsx2.PCSX2"), args: "{fs} -batch -- {rom}", fullscreen: "-fullscreen" },
+    EmuDef { key: "dolphin", name: "Dolphin", license: "GPL-2.0+", consoles: "GameCube · Wii", win_bins: &["Dolphin.exe"], linux_bins: &["dolphin-emu"], flatpak: Some("org.DolphinEmu.dolphin-emu"), args: "-b {fs} -e {rom}", fullscreen: "-C Dolphin.Display.Fullscreen=True" },
+    EmuDef { key: "ppsspp", name: "PPSSPP", license: "GPL-2.0+", consoles: "PSP", win_bins: &["PPSSPPWindows64.exe", "PPSSPPWindows.exe"], linux_bins: &["PPSSPPSDL", "ppsspp", "PPSSPPQt"], flatpak: Some("org.ppsspp.PPSSPP"), args: "{fs} {rom}", fullscreen: "--fullscreen" },
+    EmuDef { key: "melonds", name: "melonDS", license: "GPL-3.0", consoles: "Nintendo DS", win_bins: &["melonDS.exe"], linux_bins: &["melonDS", "melonds"], flatpak: Some("net.kuribo64.melonDS"), args: "{fs} {rom}", fullscreen: "-f" },
+];
+
+/// Núcleo de libretro que usa RetroArch para PS1.
+const PSX_CORE: &str = "mednafen_psx_hw_libretro";
+
+pub fn by_key(key: &str) -> Option<&'static EmuDef> {
+    EMULATORS.iter().find(|e| e.key == key)
+}
+
+/// Configuración de un emulador que el usuario puede cambiar en Ajustes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmuConfig {
+    pub enabled: bool,
+    /// Ruta al ejecutable. Vacío = buscar automáticamente. "flatpak:<id>" = usar Flatpak.
+    #[serde(default)]
+    pub path: String,
+    /// Plantilla de argumentos. Vacío = la de fábrica.
+    #[serde(default)]
+    pub args: String,
+}
+
+impl Default for EmuConfig {
+    fn default() -> Self {
+        Self { enabled: true, path: String::new(), args: String::new() }
+    }
+}
+
+/// Programa listo para ejecutarse.
+#[derive(Debug, Clone)]
+pub struct Resolved {
+    pub program: PathBuf,
+    /// Argumentos que van antes de los del emulador (para "flatpak run <id>").
+    pub prefix: Vec<String>,
+    /// Carpeta de trabajo: la del ejecutable (importante para emuladores portables en Windows).
+    pub cwd: Option<PathBuf>,
+    pub label: String,
+}
+
+fn bins(def: &EmuDef) -> &'static [&'static str] {
+    if cfg!(windows) { def.win_bins } else { def.linux_bins }
+}
+
+/// Busca un ejecutable dentro de una carpeta, hasta 3 niveles de profundidad.
+fn find_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
+    if !dir.is_dir() {
+        return None;
+    }
+    walkdir::WalkDir::new(dir)
+        .max_depth(3)
+        .into_iter()
+        .filter_map(Result::ok)
+        .find(|e| {
+            e.file_type().is_file()
+                && e.file_name().to_str().map(|n| names.iter().any(|b| b.eq_ignore_ascii_case(n))).unwrap_or(false)
+        })
+        .map(|e| e.into_path())
+}
+
+fn flatpak_installed(id: &str) -> bool {
+    if cfg!(windows) {
+        return false;
+    }
+    Command::new("flatpak")
+        .args(["info", id])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn from_program(p: PathBuf, label: String) -> Resolved {
+    let cwd = p.parent().map(Path::to_path_buf);
+    Resolved { program: p, prefix: vec![], cwd, label }
+}
+
+/// Encuentra el emulador: ruta elegida por el usuario, carpeta "emulators", PATH, rutas típicas o Flatpak.
+pub fn resolve(def: &EmuDef, cfg: &EmuConfig, search_dirs: &[PathBuf]) -> Option<Resolved> {
+    let custom = cfg.path.trim();
+    if let Some(id) = custom.strip_prefix("flatpak:") {
+        return Some(Resolved { program: "flatpak".into(), prefix: vec!["run".into(), id.to_string()], cwd: None, label: format!("Flatpak {id}") });
+    }
+    if !custom.is_empty() {
+        let p = PathBuf::from(custom);
+        if p.is_file() {
+            return Some(from_program(p, custom.to_string()));
+        }
+        if p.is_dir() {
+            if let Some(found) = find_in_dir(&p, bins(def)) {
+                let l = found.display().to_string();
+                return Some(from_program(found, l));
+            }
+        }
+        return None;
+    }
+    // 1) Carpeta de emuladores portables: <base>/emulators/<clave>/...
+    for base in search_dirs {
+        if let Some(found) = find_in_dir(&base.join(def.key), bins(def)) {
+            let l = found.display().to_string();
+            return Some(from_program(found, l));
+        }
+    }
+    // 2) PATH del sistema.
+    for b in bins(def) {
+        if let Ok(p) = which::which(b) {
+            let l = p.display().to_string();
+            return Some(from_program(p, l));
+        }
+    }
+    // 3) Rutas típicas de instalación en Windows.
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            if let Ok(base) = std::env::var(var) {
+                for folder in [def.name, def.key] {
+                    if let Some(found) = find_in_dir(&Path::new(&base).join(folder), bins(def)) {
+                        let l = found.display().to_string();
+                        return Some(from_program(found, l));
+                    }
+                }
+            }
+        }
+    }
+    // 4) Flatpak en Linux.
+    if let Some(id) = def.flatpak {
+        if flatpak_installed(id) {
+            return Some(Resolved { program: "flatpak".into(), prefix: vec!["run".into(), id.to_string()], cwd: None, label: format!("Flatpak {id}") });
+        }
+    }
+    None
+}
+
+/// Busca el núcleo de PS1 para RetroArch junto al ejecutable o en las rutas habituales.
+fn psx_core(res: &Resolved) -> String {
+    let file = if cfg!(windows) { format!("{PSX_CORE}.dll") } else { format!("{PSX_CORE}.so") };
+    let mut dirs: Vec<PathBuf> = vec![];
+    if let Some(cwd) = &res.cwd {
+        dirs.push(cwd.join("cores"));
+    }
+    if !cfg!(windows) {
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(PathBuf::from(&home).join(".config/retroarch/cores"));
+            dirs.push(PathBuf::from(&home).join(".var/app/org.libretro.RetroArch/config/retroarch/cores"));
+        }
+        dirs.push("/usr/lib/x86_64-linux-gnu/libretro".into());
+        dirs.push("/usr/lib/libretro".into());
+    }
+    for d in dirs {
+        let p = d.join(&file);
+        if p.is_file() {
+            return p.display().to_string();
+        }
+    }
+    // RetroArch también acepta el nombre corto del núcleo si está en su carpeta de núcleos.
+    PSX_CORE.to_string()
+}
+
+/// Comprueba que el núcleo de PS1 esté descargado y da un mensaje claro si falta.
+pub fn check_psx_core(res: &Resolved) -> Result<(), String> {
+    if res.prefix.first().map(|s| s == "run").unwrap_or(false) {
+        return Ok(()); // Flatpak: los núcleos viven dentro del sandbox; no se pueden revisar desde aquí.
+    }
+    let core = psx_core(res);
+    if Path::new(&core).is_file() {
+        Ok(())
+    } else {
+        Err("Falta el núcleo de PS1. Abre RetroArch → Online Updater → Core Downloader → \"Sony - PlayStation (Beetle PSX HW)\".".into())
+    }
+}
+
+/// Divide una plantilla en argumentos respetando comillas dobles.
+pub fn split_args(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut cur = String::new();
+    let mut quoted = false;
+    let mut has = false;
+    for c in s.chars() {
+        match c {
+            '"' => { quoted = !quoted; has = true; }
+            c if c.is_whitespace() && !quoted => {
+                if has { out.push(std::mem::take(&mut cur)); has = false; }
+            }
+            c => { cur.push(c); has = true; }
+        }
+    }
+    if has { out.push(cur); }
+    out
+}
+
+/// Arma los argumentos finales. Cada ficha se sustituye dentro de un solo argumento,
+/// así las rutas con espacios no se rompen.
+pub fn build_args(def: &EmuDef, cfg: &EmuConfig, res: &Resolved, rom: &Path, ares_system: &str, fullscreen: bool, extra: &str) -> Vec<String> {
+    let template = if cfg.args.trim().is_empty() { def.args } else { cfg.args.as_str() };
+    let mut args = res.prefix.clone();
+    let core = if def.key == "retroarch_psx" { psx_core(res) } else { String::new() };
+    for a in split_args(template) {
+        if a == "{fs}" {
+            if fullscreen {
+                args.extend(split_args(def.fullscreen));
+            }
+            continue;
+        }
+        let v = a
+            .replace("{rom}", &rom.display().to_string())
+            .replace("{core}", &core)
+            .replace("{ares_system}", ares_system)
+            .replace("{fs}", "");
+        if !v.is_empty() {
+            args.push(v);
+        }
+    }
+    args.extend(split_args(extra));
+    args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn args_keep_spaces() {
+        let def = by_key("pcsx2").unwrap();
+        let res = Resolved { program: "pcsx2-qt".into(), prefix: vec![], cwd: None, label: String::new() };
+        let a = build_args(def, &EmuConfig::default(), &res, Path::new("/mis juegos/Juego (USA).iso"), "", true, "");
+        assert_eq!(a, vec!["-fullscreen", "-batch", "--", "/mis juegos/Juego (USA).iso"]);
+        let a = build_args(def, &EmuConfig::default(), &res, Path::new("/x.iso"), "", false, "-nogui");
+        assert_eq!(a, vec!["-batch", "--", "/x.iso", "-nogui"]);
+    }
+
+    #[test]
+    fn ares_system_is_one_arg() {
+        let def = by_key("ares").unwrap();
+        let res = Resolved { program: "ares".into(), prefix: vec!["run".into(), "dev.ares.ares".into()], cwd: None, label: String::new() };
+        let a = build_args(def, &EmuConfig::default(), &res, Path::new("/r/g.z64"), "Nintendo 64", true, "");
+        assert_eq!(a, vec!["run", "dev.ares.ares", "--fullscreen", "--system", "Nintendo 64", "/r/g.z64"]);
+    }
+
+    #[test]
+    fn split_quotes() {
+        assert_eq!(split_args(r#"-a "b c" d"#), vec!["-a", "b c", "d"]);
+    }
+}

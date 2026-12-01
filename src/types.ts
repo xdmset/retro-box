@@ -1,0 +1,97 @@
+// Tipos que comparten la interfaz y el backend (ver src-tauri/src/store.rs).
+
+export interface Game {
+  id: string;
+  title: string;
+  stem: string;
+  system: string;
+  path: string;
+  size: number;
+  region: string | null;
+  added_at: number;
+  cover: string | null;
+  back: string | null;
+  /** Todos los discos (vacío si es de un solo disco). */
+  discs: string[];
+}
+
+export interface Stat {
+  play_secs: number;
+  last_played: number;
+  launches: number;
+}
+
+export interface GameOpts {
+  fullscreen: boolean;
+  extra_args: string;
+}
+
+export interface EmuConfig {
+  enabled: boolean;
+  path: string;
+  args: string;
+}
+
+export interface Settings {
+  rom_dirs: string[];
+  theme: "dark" | "light";
+  scanlines: boolean;
+  sounds: boolean;
+  start_fullscreen: boolean;
+  covers: { libretro: boolean; own: boolean };
+  own_covers_dir: string | null;
+  screenshots_dir: string | null;
+  emulators: Record<string, EmuConfig>;
+}
+
+export interface Profile {
+  name: string;
+  color: number;
+  photo: string | null;
+}
+
+export interface Data {
+  settings: Settings;
+  library: Game[];
+  stats: Record<string, Stat>;
+  favorites: string[];
+  profile: Profile;
+  game_opts: Record<string, GameOpts>;
+}
+
+export interface SystemDef {
+  id: string;
+  label: string;
+  family: string;
+  handheld: boolean;
+  fmt: string;
+  libretro: string;
+  emulator: string;
+}
+
+export interface EmuInfo {
+  key: string;
+  name: string;
+  license: string;
+  consoles: string;
+  default_args: string;
+  config: EmuConfig;
+  found: string | null;
+}
+
+export interface Snapshot {
+  data: Data;
+  systems: SystemDef[];
+  emulators: EmuInfo[];
+  data_dir: string;
+  platform: "windows" | "linux" | "macos";
+  console_images: Record<string, string>;
+}
+
+export interface Shot {
+  path: string;
+  modified: number;
+  name: string;
+}
+
+export type Screen = "library" | "journal" | "game" | "settings" | "profile" | "players" | "consoles";
