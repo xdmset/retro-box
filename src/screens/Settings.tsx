@@ -73,7 +73,7 @@ export function SettingsScreen() {
         <div className="row between"><span>Líneas de TV en el fondo</span><Switch label="Líneas de TV" on={s.scanlines} onChange={(v) => save({ scanlines: v })} /></div>
         <div className="row between"><span>Sonidos de interfaz</span><Switch label="Sonidos" on={s.sounds} onChange={(v) => save({ sounds: v })} /></div>
         <div className="row between">
-          <span>Iniciar en pantalla completa <small className="muted">(F11 la alterna)</small></span>
+          <span className="grow">Iniciar en pantalla completa <small className="muted nowrap">(F11 la alterna)</small></span>
           <Switch label="Pantalla completa al iniciar" on={s.start_fullscreen} onChange={(v) => { save({ start_fullscreen: v }); getCurrentWindow().setFullscreen(v); }} />
         </div>
       </section>
@@ -87,19 +87,23 @@ export function SettingsScreen() {
           return (
             <div key={e.key} className="emu">
               <div className="emu-head">
-                <div className="grow col">
+                <div className="emu-name">
                   <b>{e.name}</b>
                   <span className="muted small">{e.consoles}</span>
                 </div>
-                <span className={`found${e.found ? "" : " missing"}`} title={e.found ?? ""}>{e.found ? "Encontrado" : "No encontrado"}</span>
-                {!e.found && e.flatpak && (
-                  <button className="chip" disabled={!!installing} onClick={() => installFlatpak(e.key, e.name)}>
-                    {installing === e.key ? "Instalando…" : "Instalar con Flatpak"}
-                  </button>
-                )}
-                <code className="lic">{e.license}</code>
-                <button className="chip" onClick={() => setOpenEmu(expanded ? null : e.key)}>{expanded ? "Cerrar" : "Configurar"}</button>
-                <Switch label={e.name} on={cfg.enabled} onChange={(v) => setEmu(e.key, { enabled: v })} />
+                <div className="emu-tags">
+                  <span className={`found${e.found ? "" : " missing"}`} title={e.found ?? ""}>{e.found ? "Encontrado" : "No encontrado"}</span>
+                  <code className="lic">{e.license}</code>
+                  {!e.found && e.flatpak && (
+                    <button className="chip" disabled={!!installing} onClick={() => installFlatpak(e.key, e.name)}>
+                      {installing === e.key ? "Instalando…" : "Instalar con Flatpak"}
+                    </button>
+                  )}
+                </div>
+                <div className="emu-actions">
+                  <button className="chip" onClick={() => setOpenEmu(expanded ? null : e.key)}>{expanded ? "Cerrar" : "Configurar"}</button>
+                  <Switch label={e.name} on={cfg.enabled} onChange={(v) => setEmu(e.key, { enabled: v })} />
+                </div>
               </div>
               {expanded && (
                 <div className="emu-body">

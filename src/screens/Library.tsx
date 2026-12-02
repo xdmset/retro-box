@@ -152,7 +152,7 @@ export function Library() {
               return (
                 <button key={g.id} className="bare slot" data-game-id={g.id} onClick={() => app.openGame(g.id)} style={{ animationDelay: `${Math.min(i, 20) * 0.02}s` }}>
                   <div className="slot-box"><Cover id={g.id} title={g.title} fmt={fmt} h={fitHeight(fmt, 148, 166)} image={g.cover} /></div>
-                  <span className="slot-title">{app.isFav(g.id) && <span className="fav-dot" aria-label="Favorito"><IconHeart size={11} filled /></span>}{g.title}{g.discs.length > 1 && <span className="disc-mini">{g.discs.length} CD</span>}</span>
+                  <span className="slot-title" title={g.title}>{app.isFav(g.id) && <span className="fav-dot" aria-label="Favorito"><IconHeart size={11} filled /></span>}<span className="slot-name">{g.title}</span>{g.discs.length > 1 && <span className="disc-mini">{g.discs.length} CD</span>}</span>
                 </button>
               );
             })}
