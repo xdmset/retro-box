@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, fileUrl, on } from "./api";
+import { UpdateBanner } from "./components/Updates";
 import { blip, focusFirst, move, setPadMode, type Dir } from "./nav";
 import { useApp } from "./state";
 import { IconGear, IconHome, IconMoon, IconPad, IconPeople, IconPower, IconSun } from "./components/Icons";
@@ -14,7 +15,7 @@ import { Consoles } from "./screens/Consoles";
 import { Keyboard, type KeyboardApi } from "./components/Keyboard";
 import type { Screen } from "./types";
 
-export interface PadInfo { id: number; name: string }
+export interface PadInfo { id: number; name: string; guid: string }
 
 function Clock() {
   const [now, setNow] = useState(new Date());
@@ -45,6 +46,8 @@ export default function App() {
   // Lista de controles conectados.
   useEffect(() => {
     const p = on<PadInfo[]>("pads", setPads);
+    // Los que ya estaban conectados antes de abrir la ventana.
+    api.pads().then(setPads).catch(() => {});
     return () => { p.then((f) => f()); };
   }, []);
 
@@ -223,6 +226,7 @@ export default function App() {
 
       {oskTarget && <Keyboard target={oskTarget} onClose={() => setOskTarget(null)} bind={(api) => { oskApi.current = api; }} />}
 
+      <UpdateBanner />
       {app.toastMsg && <div role="status" className="toast">{app.toastMsg}</div>}
 
       {app.playing && (

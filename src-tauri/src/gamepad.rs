@@ -5,7 +5,7 @@ use gilrs::{Axis, Button, EventType, Gilrs};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
@@ -15,10 +15,26 @@ struct PadPress {
     pad: usize,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, PartialEq, Debug)]
 pub struct PadInfo {
     pub id: usize,
     pub name: String,
+    /// GUID estilo SDL (32 caracteres hex): identifica el modelo para la configuración de los emuladores.
+    pub guid: String,
+}
+
+/// Controles conectados ahora mismo (lo lee la interfaz al arrancar y `launch_game`).
+pub type Pads = Arc<Mutex<Vec<PadInfo>>>;
+
+fn list(g: &Gilrs) -> Vec<PadInfo> {
+    g.gamepads()
+        .filter(|(_, gp)| gp.is_connected())
+        .map(|(id, gp)| PadInfo {
+            id: usize::from(id),
+            name: gp.name().to_string(),
+            guid: gp.uuid().iter().map(|b| format!("{b:02x}")).collect(),
+        })
+        .collect()
 }
 
 fn map_button(b: Button) -> Option<&'static str> {
@@ -44,7 +60,7 @@ const FIRST_REPEAT: Duration = Duration::from_millis(380);
 const NEXT_REPEAT: Duration = Duration::from_millis(110);
 const DEADZONE: f32 = 0.55;
 
-pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
+pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, pads: Pads) {
     std::thread::spawn(move || {
         let mut gilrs = match Gilrs::new() {
             Ok(g) => g,
@@ -53,11 +69,19 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
                 return;
             }
         };
-        let emit_pads = |g: &Gilrs, app: &AppHandle| {
-            let list: Vec<PadInfo> = g.gamepads().map(|(id, gp)| PadInfo { id: usize::from(id), name: gp.name().to_string() }).collect();
-            let _ = app.emit("pads", list);
+        // La lista se guarda (para que la interfaz la pida al arrancar) y se avisa solo si cambia.
+        // También se revisa cada segundo: algunos sistemas no mandan "conectado" de los controles
+        // que ya estaban puestos al abrir la app.
+        let sync = |g: &Gilrs, app: &AppHandle| {
+            let now = list(g);
+            let mut cur = pads.lock().unwrap();
+            if *cur != now {
+                *cur = now.clone();
+                let _ = app.emit("pads", now);
+            }
         };
-        emit_pads(&gilrs, &app);
+        sync(&gilrs, &app);
+        let mut last_sync = Instant::now();
         // Dirección mantenida por cada control (botón, inicio, último disparo).
         let mut held: HashMap<(usize, &'static str), (Instant, Instant)> = HashMap::new();
         let mut stick: HashMap<usize, Option<&'static str>> = HashMap::new();
@@ -65,7 +89,7 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
             while let Some(ev) = gilrs.next_event() {
                 let pad = usize::from(ev.id);
                 match ev.event {
-                    EventType::Connected | EventType::Disconnected => emit_pads(&gilrs, &app),
+                    EventType::Connected | EventType::Disconnected => sync(&gilrs, &app),
                     _ if paused.load(Ordering::Relaxed) => {}
                     EventType::ButtonPressed(b, _) => {
                         if let Some(name) = map_button(b) {
@@ -109,6 +133,10 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>) {
                     }
                     _ => {}
                 }
+            }
+            if last_sync.elapsed() >= Duration::from_secs(1) {
+                sync(&gilrs, &app);
+                last_sync = Instant::now();
             }
             if !paused.load(Ordering::Relaxed) {
                 let n = Instant::now();

@@ -27,13 +27,21 @@
       "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**"]
+        "scope": [
+          "$APPDATA/**"
+        ]
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "rpm", "appimage", "nsis", "msi"],
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage",
+      "nsis",
+      "msi"
+    ],
     "category": "Game",
     "shortDescription": "Launcher retro multiconsola, sin internet",
     "longDescription": "Retro Box organiza tus juegos retro con sus portadas originales y los abre con emuladores de código abierto.",
@@ -48,7 +56,21 @@
       "../emulators/": "emulators/"
     },
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU2RkUzNDY0RDU4NTQ0NDAKUldSQVJJWFZaRFQrNWl1ZG9vZGdRTEJVMDlpcHRPeVlha3JzMFF5L0lQTWErbnhzbFpxNDB5YXUK",
+      "endpoints": [
+        "https://github.com/xdmset/retro-box/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

@@ -6,6 +6,7 @@ import { useApp } from "../state";
 import { AddFolderButton } from "./Library";
 import { IconFolder, IconX } from "../components/Icons";
 import { BiosSection } from "../components/Bios";
+import { UpdatesSection } from "../components/Updates";
 import type { EmuConfig, Settings } from "../types";
 
 function Switch({ on: value, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -170,6 +171,8 @@ export function SettingsScreen() {
         </div>
         <p className="muted small">Después de agregar escaneos propios, vuelve a escanear la biblioteca.</p>
       </section>
+
+      <UpdatesSection />
 
       <section className="pill card-s">
         <h3>Datos</h3>

@@ -25,6 +25,8 @@ pub struct AppState {
     playing: Arc<AtomicBool>,
     /// Carpetas donde se buscan emuladores portables.
     emu_dirs: Vec<PathBuf>,
+    /// Controles conectados (los actualiza el hilo de gamepad.rs).
+    pads: gamepad::Pads,
 }
 
 impl AppState {
@@ -419,6 +421,39 @@ fn list_screenshots(state: State<AppState>) -> Vec<Shot> {
     shots
 }
 
+/// Cómo se instaló la app: decide si la actualización se instala sola o se abre la página de descarga.
+/// El actualizador de Tauri solo sabe reemplazar el instalador de Windows y el AppImage de Linux.
+#[tauri::command]
+fn install_kind() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if std::env::var_os("APPIMAGE").is_some() {
+        "appimage"
+    } else {
+        "paquete"
+    }
+}
+
+/// Abre un enlace en el navegador del sistema.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/xdmset/retro-box/") {
+        return Err("Enlace no permitido.".into());
+    }
+    let r = if cfg!(windows) {
+        Command::new("cmd").args(["/C", "start", "", &url]).spawn()
+    } else {
+        Command::new("xdg-open").arg(&url).spawn()
+    };
+    r.map(|_| ()).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+}
+
+/// Controles conectados ahora (la interfaz lo pide al arrancar; luego escucha el evento "pads").
+#[tauri::command]
+fn get_pads(state: State<AppState>) -> Vec<gamepad::PadInfo> {
+    state.pads.lock().unwrap().clone()
+}
+
 #[tauri::command]
 fn is_playing(state: State<AppState>) -> bool {
     state.playing.load(Ordering::Relaxed)
@@ -433,6 +468,8 @@ fn quit_app(app: AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("retrobox-datos"));
             std::fs::create_dir_all(&dir).ok();
@@ -452,8 +489,9 @@ pub fn run() {
             allow_dirs(app.handle(), &data.settings, &dir);
             let fullscreen = data.settings.start_fullscreen;
             let playing = Arc::new(AtomicBool::new(false));
-            gamepad::spawn(app.handle().clone(), playing.clone());
-            app.manage(AppState { data: Mutex::new(data), dir, playing, emu_dirs });
+            let pads: gamepad::Pads = Default::default();
+            gamepad::spawn(app.handle().clone(), playing.clone(), pads.clone());
+            app.manage(AppState { data: Mutex::new(data), dir, playing, emu_dirs, pads });
             if fullscreen {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.set_fullscreen(true);
@@ -478,6 +516,9 @@ pub fn run() {
             install_flatpak,
             remove_bios,
             is_playing,
+            get_pads,
+            install_kind,
+            open_url,
             quit_app
         ])
         .run(tauri::generate_context!())

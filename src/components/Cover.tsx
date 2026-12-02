@@ -67,10 +67,11 @@ interface Props {
 }
 
 export function Cover({ id, title, fmt, h, image, className }: Props) {
+  const src = fileUrl(image);
+  if (src) return <RealCover src={src} fmt={fmt} h={h} className={className} />;
   const f = FRAME[fmt] ?? FRAME.ps2;
   const w = Math.round(h * coverRatio(fmt));
   const c = gameColors(id);
-  const src = fileUrl(image);
   const sideW = fmt === "ps1" ? 9 : 14;
   const inset =
     f.kind === "top" ? { top: "13%", left: 0, right: 0, bottom: 0 }
@@ -99,9 +100,7 @@ export function Cover({ id, title, fmt, h, image, className }: Props) {
         </>
       )}
       <div className="cover-art" style={{ ...inset, background: c.bg, borderRadius: f.kind === "cart" ? 3 : 0 }}>
-        {src ? (
-          <img src={src} alt="" loading="lazy" draggable={false} />
-        ) : (
+        {(
           <>
             <div style={{ position: "absolute", ...art[c.art] }} />
             <div style={{ position: "absolute", left: "-10%", width: "120%", height: "16%", top: "56%", transform: "rotate(-6deg)", background: c.fg2, opacity: 0.9 }} />
@@ -134,6 +133,29 @@ export function Cover({ id, title, fmt, h, image, className }: Props) {
 // Franja impresa en el borde izquierdo del frente (logotipo, clasificación). En las tarjetas grandes se
 // recorta para que solo se vea el arte de la portada.
 const HERO_CROP: Record<string, number> = {};
+
+/** Portada real: la caja toma la proporción de la imagen para mostrarla completa
+ *  (logotipo de la consola, clasificación, todo), sin franjas dibujadas encima. */
+function RealCover({ src, fmt, h, className }: { src: string; fmt: string; h: number; className?: string }) {
+  const base = coverRatio(fmt);
+  const [ratio, setRatio] = useState(base);
+  // Si la imagen es mucho más ancha que la caja de su consola, se baja la altura para no invadir a los vecinos.
+  const max = base * 1.2;
+  const height = ratio > max ? Math.round((h * max) / ratio) : h;
+  const width = Math.round(height * ratio);
+  return (
+    <div className={`cover real ${className ?? ""}`} style={{ width, height, borderRadius: 6 }}>
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        draggable={false}
+        onLoad={(e) => { const i = e.currentTarget; if (i.naturalHeight) setRatio(i.naturalWidth / i.naturalHeight); }}
+      />
+      <div className="cover-glare" />
+    </div>
+  );
+}
 
 /** Solo la portada frontal (sin franja lateral impresa), con el tamaño de la propia imagen. */
 export function HeroCover({ image, fmt, h }: { image: string; fmt: string; h: number }) {
