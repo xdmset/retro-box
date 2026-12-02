@@ -9,6 +9,7 @@ Todo el texto de la interfaz y los comentarios van en **español (México)**.
 npm install
 npm run app:dev            # app con recarga en vivo
 npm run app:build          # instaladores en src-tauri/target/release/bundle/
+npm run emuladores         # descarga los emuladores oficiales en emulators/ (para el instalador)
 npx tsc --noEmit           # revisar tipos del frontend
 cd src-tauri && cargo test # pruebas del backend (deben pasar todas)
 ```
@@ -24,6 +25,7 @@ Versiones fijadas: el crate `tauri` resuelve a 2.12.x, así que `@tauri-apps/api
 - `library.rs`: escaneo, agrupación de varios discos en un juego (`Game.discs`, conserva el id del disco 1), búsqueda local de portadas/contraportadas (sufijos `-back`, `-full`, `(back)`, `-contraportada`…, subcarpetas `back`/`contraportadas`), imágenes elegidas a mano (`<stem>-front/-back` en la caché).
 - `emulators.rs`: 8 emuladores de código abierto (Mesen 2, mGBA, ares, RetroArch+Beetle PSX HW, PCSX2, Dolphin, PPSSPP, melonDS). Búsqueda: `emulators/<clave>/` (junto al exe, recursos del instalador o carpeta de datos) → PATH → Archivos de programa → Flatpak. Plantillas de argumentos con fichas `{rom}`, `{fs}`, `{core}`, `{ares_system}`; cada ficha se sustituye dentro de un solo argumento (rutas con espacios).
 - `covers.rs`: portadas frontales de libretro-thumbnails. El servidor `thumbnails.libretro.com` responde 404 al listar carpetas, así que se usa como respaldo el repositorio de GitHub `libretro-thumbnails/<Consola_con_guiones_bajos>` (API git/trees + raw.githubusercontent, siguiendo enlaces simbólicos). Coincidencia por título limpio + región + disco (`best_match`). Fotos de consolas desde la imagen principal del artículo de Wikipedia; `remove_background` quita el fondo liso (relleno desde los bordes + huecos cerrados, orillas suavizadas, recorte) y se guarda como `<id>.png`. Las descargadas antes se limpian una vez al arrancar (marca `consoles/.sin-fondo`).
+- `bios.rs`: BIOS de PS1/PS2 en `<datos>/bios/ps1|ps2`. Se identifican por contenido (512 KB + "System ROM Version … A/E/J" en PS1; 4 MB + ROMVER del ROMDIR en PS2), no por nombre. PS1 se guarda como `scph5500/5501/5502.bin`; las regiones que faltan reciben una copia de "respaldo". Al lanzar: RetroArch recibe `--appendconfig=<datos>/retroarch-retrobox.cfg` con `system_directory`; a PCSX2 se le copia a su carpeta `bios` y se pone `[Filenames] BIOS` en su `PCSX2.ini` si está vacío. Sin BIOS → error claro que manda a Ajustes → BIOS (con guía en `components/Bios.tsx`).
 - `gamepad.rs`: gilrs → eventos `pad` (A/B/X/Y/flechas/LB/RB/Start/Select) con repetición; se pausa mientras hay un juego abierto.
 - `store.rs`: todo se guarda en `retrobox.json` en la carpeta de datos (`%APPDATA%\com.retrobox.app` / `~/.local/share/com.retrobox.app`).
 - `lib.rs`: comandos de Tauri. `launch_game` lanza el emulador, cuenta el tiempo y emite `game-started`/`game-ended`. Para PS1 con varios discos genera un `.m3u` en `<datos>/m3u/` y comprueba que exista el núcleo.
@@ -53,3 +55,4 @@ Frontend (`src/`):
 - Mesen 2 continúa como MesenCE; revisar nombre del ejecutable si cambia.
 - Probar navegación con un control físico (solo se probó con teclado).
 - Firma de código para distribuir el instalador en Windows sin advertencias.
+- Probar el instalador con emuladores incluidos en Windows (el script `scripts/fetch-emulators.mjs` solo se probó en Linux) y revisar si Mesen 2 en Windows pide el runtime de .NET.

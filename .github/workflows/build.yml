@@ -43,6 +43,12 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Descargar emuladores (se incluyen en el instalador)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/fetch-emulators.mjs
+
       - name: Pruebas del backend
         working-directory: src-tauri
         run: cargo test --release

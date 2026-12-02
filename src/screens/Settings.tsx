@@ -5,6 +5,7 @@ import { api, on } from "../api";
 import { useApp } from "../state";
 import { AddFolderButton } from "./Library";
 import { IconFolder, IconX } from "../components/Icons";
+import { BiosSection } from "../components/Bios";
 import type { EmuConfig, Settings } from "../types";
 
 function Switch({ on: value, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -17,6 +18,21 @@ export function SettingsScreen() {
   const save = (patch: Partial<Settings>) => app.saveSettings({ ...s, ...patch });
   const [covers, setCovers] = useState<{ done: number; total: number; found: number } | null>(null);
   const [openEmu, setOpenEmu] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<string | null>(null);
+
+  const installFlatpak = async (key: string, name: string) => {
+    setInstalling(key);
+    app.toast(`Instalando ${name} con Flatpak… puede tardar unos minutos.`);
+    try {
+      await api.installFlatpak(key);
+      await app.refresh();
+      app.toast(`${name} instalado`);
+    } catch (e) {
+      app.toast(String(e));
+    } finally {
+      setInstalling(null);
+    }
+  };
 
   useEffect(() => {
     const p = on<{ done: number; total: number; found: number }>("covers-progress", setCovers);
@@ -76,6 +92,11 @@ export function SettingsScreen() {
                   <span className="muted small">{e.consoles}</span>
                 </div>
                 <span className={`found${e.found ? "" : " missing"}`} title={e.found ?? ""}>{e.found ? "Encontrado" : "No encontrado"}</span>
+                {!e.found && e.flatpak && (
+                  <button className="chip" disabled={!!installing} onClick={() => installFlatpak(e.key, e.name)}>
+                    {installing === e.key ? "Instalando…" : "Instalar con Flatpak"}
+                  </button>
+                )}
                 <code className="lic">{e.license}</code>
                 <button className="chip" onClick={() => setOpenEmu(expanded ? null : e.key)}>{expanded ? "Cerrar" : "Configurar"}</button>
                 <Switch label={e.name} on={cfg.enabled} onChange={(v) => setEmu(e.key, { enabled: v })} />
@@ -104,6 +125,8 @@ export function SettingsScreen() {
           );
         })}
       </section>
+
+      <BiosSection />
 
       <section className="pill card-s">
         <h3>Biblioteca</h3>

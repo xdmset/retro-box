@@ -77,6 +77,8 @@ export interface EmuInfo {
   default_args: string;
   config: EmuConfig;
   found: string | null;
+  /** ID de Flatpak (solo Linux), para ofrecer instalarlo si falta. */
+  flatpak: string | null;
 }
 
 export interface Snapshot {
@@ -86,6 +88,19 @@ export interface Snapshot {
   data_dir: string;
   platform: "windows" | "linux" | "macos";
   console_images: Record<string, string>;
+  bios: BiosStatus;
+}
+
+export interface BiosSlot {
+  label: string;
+  /** "ok": BIOS de esa región · "respaldo": usa la de otra región · "falta" */
+  status: "ok" | "respaldo" | "falta";
+  detail: string;
+}
+
+export interface BiosStatus {
+  ps1: BiosSlot[];
+  ps2: BiosSlot[];
 }
 
 export interface Shot {

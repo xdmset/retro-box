@@ -1,5 +1,6 @@
 //! Retro Box: comandos que usa la interfaz.
 
+mod bios;
 mod covers;
 mod emulators;
 mod gamepad;
@@ -42,6 +43,8 @@ struct EmuInfo {
     config: EmuConfig,
     /// Dónde se encontró el ejecutable (si se encontró).
     found: Option<String>,
+    /// ID de Flatpak (solo Linux), para ofrecer instalarlo si falta.
+    flatpak: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -52,6 +55,7 @@ struct Snapshot {
     data_dir: String,
     platform: &'static str,
     console_images: std::collections::HashMap<String, String>,
+    bios: bios::Status,
 }
 
 fn emu_infos(settings: &Settings, dirs: &[PathBuf]) -> Vec<EmuInfo> {
@@ -60,7 +64,7 @@ fn emu_infos(settings: &Settings, dirs: &[PathBuf]) -> Vec<EmuInfo> {
         .map(|e| {
             let cfg = settings.emulators.get(e.key).cloned().unwrap_or_default();
             let found = emulators::resolve(e, &cfg, dirs).map(|r| r.label);
-            EmuInfo { key: e.key.into(), name: e.name.into(), license: e.license.into(), consoles: e.consoles.into(), default_args: e.args.into(), config: cfg, found }
+            EmuInfo { key: e.key.into(), name: e.name.into(), license: e.license.into(), consoles: e.consoles.into(), default_args: e.args.into(), config: cfg, found, flatpak: if cfg!(windows) { None } else { e.flatpak.map(str::to_string) } }
         })
         .collect()
 }
@@ -84,6 +88,7 @@ fn get_state(state: State<AppState>) -> Snapshot {
         emulators,
         data_dir: state.dir.display().to_string(),
         console_images: covers::console_images(&state.dir),
+        bios: bios::status(&state.dir),
         platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" },
     }
 }
@@ -213,7 +218,23 @@ fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<Str
         if def.key == "retroarch_psx" {
             emulators::check_psx_core(&res)?;
         }
-        let args = emulators::build_args(def, &cfg, &res, &rom, sys.ares_system, opts.fullscreen, &opts.extra_args);
+        let flatpak = res.prefix.first().map(|s| s == "run").unwrap_or(false);
+        let mut args = emulators::build_args(def, &cfg, &res, &rom, sys.ares_system, opts.fullscreen, &opts.extra_args);
+        // BIOS: RetroArch la toma de la carpeta de Retro Box; a PCSX2 se le copia a su carpeta.
+        if def.key == "retroarch_psx" {
+            if bios::has_ps1(&state.dir) {
+                let cfg_file = bios::retroarch_append_cfg(&state.dir)?;
+                args.insert(res.prefix.len(), format!("--appendconfig={}", cfg_file.display()));
+            } else if !bios::retroarch_has_ps1(res.cwd.as_deref()) {
+                return Err("Falta la BIOS de PS1. Agrégala en Ajustes → BIOS (ahí mismo hay una guía).".into());
+            }
+        }
+        if def.key == "pcsx2" {
+            let exe_dir = if flatpak { None } else { res.cwd.as_deref() };
+            if let Some(home) = bios::pcsx2_home(exe_dir, flatpak) {
+                bios::prepare_pcsx2(&state.dir, &home)?;
+            }
+        }
         (res.program, args, res.cwd, def.name)
     };
 
@@ -300,6 +321,63 @@ async fn download_covers(app: AppHandle, state: State<'_, AppState>) -> Result<C
         state.save(&d)?;
     }
     Ok(CoverSummary { done: r.total, total: r.total, found: r.found, errors: r.errors })
+}
+
+/// Instala un emulador con Flatpak (Linux), desde Flathub y solo para el usuario actual.
+#[tauri::command]
+async fn install_flatpak(state: State<'_, AppState>, key: String) -> Result<Vec<EmuInfo>, String> {
+    let def = emulators::by_key(&key).ok_or("Emulador desconocido.")?;
+    let id = def.flatpak.ok_or("Este emulador no está en Flatpak.")?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let run = |args: &[&str]| -> Result<(), String> {
+            let out = Command::new("flatpak").args(args).output().map_err(|_| "Flatpak no está instalado en este equipo.".to_string())?;
+            if out.status.success() {
+                Ok(())
+            } else {
+                let err = String::from_utf8_lossy(&out.stderr);
+                Err(format!("Flatpak no pudo instalar {id}: {}", err.lines().last().unwrap_or("error desconocido")))
+            }
+        };
+        run(&["remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"])?;
+        run(&["install", "--user", "-y", "--noninteractive", "flathub", id])
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let d = state.data.lock().unwrap();
+    Ok(emu_infos(&d.settings, &state.emu_dirs))
+}
+
+#[derive(Serialize)]
+struct BiosImport {
+    messages: Vec<String>,
+    errors: Vec<String>,
+    status: bios::Status,
+}
+
+/// Agrega una o varias BIOS elegidas por el usuario (se validan por su contenido).
+#[tauri::command]
+fn import_bios(state: State<AppState>, paths: Vec<String>) -> BiosImport {
+    let (mut messages, mut errors) = (vec![], vec![]);
+    for p in paths {
+        match bios::import(&state.dir, Path::new(&p)) {
+            Ok(m) => messages.push(m),
+            Err(e) => errors.push(e),
+        }
+    }
+    BiosImport { messages, errors, status: bios::status(&state.dir) }
+}
+
+/// Borra las BIOS guardadas de una consola ("ps1" o "ps2").
+#[tauri::command]
+fn remove_bios(state: State<AppState>, system: String) -> Result<bios::Status, String> {
+    if system != "ps1" && system != "ps2" {
+        return Err("Consola no válida.".into());
+    }
+    let d = bios::dir(&state.dir, &system);
+    if d.is_dir() {
+        std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
+    }
+    Ok(bios::status(&state.dir))
 }
 
 /// Descarga una foto de cada consola desde Wikipedia (una sola vez).
@@ -396,6 +474,9 @@ pub fn run() {
             download_covers,
             list_screenshots,
             download_console_images,
+            import_bios,
+            install_flatpak,
+            remove_bios,
             is_playing,
             quit_app
         ])

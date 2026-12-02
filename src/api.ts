@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { EmuInfo, Game, GameOpts, Settings, Shot, Snapshot } from "./types";
+import type { BiosStatus, EmuInfo, Game, GameOpts, Settings, Shot, Snapshot } from "./types";
 
 /** Llamadas al backend de Rust. */
 export const api = {
@@ -15,6 +15,9 @@ export const api = {
   launch: (id: string) => invoke<string>("launch_game", { id }),
   downloadCovers: () => invoke<{ done: number; total: number; found: number; errors: string[] }>("download_covers"),
   downloadConsoleImages: () => invoke<Record<string, string>>("download_console_images"),
+  installFlatpak: (key: string) => invoke<EmuInfo[]>("install_flatpak", { key }),
+  importBios: (paths: string[]) => invoke<{ messages: string[]; errors: string[]; status: BiosStatus }>("import_bios", { paths }),
+  removeBios: (system: "ps1" | "ps2") => invoke<BiosStatus>("remove_bios", { system }),
   screenshots: () => invoke<Shot[]>("list_screenshots"),
   quit: () => invoke<void>("quit_app"),
 };

@@ -3,6 +3,11 @@
 Pon aquí las versiones **portables** de cada emulador, una por subcarpeta con estos nombres exactos.
 Al compilar el instalador (`npm run app:build`), todo lo que haya en esta carpeta se incluye dentro de Retro Box.
 
+**Lo más fácil:** `npm run emuladores` descarga las versiones oficiales más recientes para tu sistema
+(o `node scripts/fetch-emulators.mjs windows|linux`) y genera `CREDITOS.md` con versiones, licencias y código fuente.
+Necesita 7-Zip (`7z`) en el PATH. El flujo de GitHub Actions lo hace solo antes de compilar.
+En Linux, ares y Dolphin no tienen versión portable: Retro Box ofrece instalarlos con Flatpak desde Ajustes.
+
 | Carpeta | Emulador | Licencia | Consolas | Ejecutable que se busca (Windows / Linux) |
 |---|---|---|---|---|
 | `mesen/` | Mesen 2 | GPL-3.0 | NES, SNES, Game Boy, Game Boy Color | `Mesen.exe` / `Mesen` |
@@ -28,6 +33,7 @@ Notas:
 - El ejecutable puede estar hasta 3 niveles dentro de su carpeta (por ejemplo `pcsx2/PCSX2 2.4/pcsx2-qt.exe`).
 - Si un emulador no está aquí, Retro Box también lo busca en el PATH, en "Archivos de programa" (Windows) o como Flatpak (Linux).
   En Ajustes → Emuladores puedes indicar una ruta exacta, o `flatpak:<id>` en Linux.
-- **BIOS**: PS1 y PS2 necesitan el BIOS de tu propia consola. Configúralo una vez desde el propio emulador (PCSX2 lo pide en su primer inicio).
+- **BIOS**: PS1 y PS2 necesitan la BIOS de tu propia consola. No se incluye (tiene derechos de autor): se agrega en
+  Ajustes → BIOS, que la valida y se la entrega a RetroArch y PCSX2 al abrir cada juego.
 - Al redistribuir el instalador con emuladores dentro, incluye sus licencias (vienen en cada ZIP) y respeta las condiciones GPL
   (por ejemplo, indicar dónde obtener su código fuente).
