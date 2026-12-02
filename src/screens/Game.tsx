@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
+import { t } from "../i18n";
 import { Cover, coverRatio, fitHeight, gameColors } from "../components/Cover";
 import { IconFlip, IconHeart, IconPlay, IconX } from "../components/Icons";
 import { GameMetaBlock, useMetaDownload } from "../components/Meta";
@@ -34,7 +35,7 @@ export function GameScreen() {
     try {
       const g = await api.setGameImage(gameId, kind, src);
       app.updateGame(g);
-      app.toast(src ? (kind === "back" ? "Contraportada guardada" : "Portada guardada") : (kind === "back" ? "Contraportada quitada" : "Portada quitada"));
+      app.toast(src ? (kind === "back" ? t("Contraportada guardada") : t("Portada guardada")) : (kind === "back" ? t("Contraportada quitada") : t("Portada quitada")));
       if (kind === "back" && src) setFlipped(true);
       if (kind === "front" && src) setFlipped(false);
     } catch (e) {
@@ -43,7 +44,7 @@ export function GameScreen() {
   };
 
   const pick = async (kind: "front" | "back") => {
-    const f = await open({ title: kind === "back" ? "Elige la contraportada" : "Elige la portada", filters: [{ name: "Imágenes", extensions: ["png", "jpg", "jpeg", "webp"] }] });
+    const f = await open({ title: kind === "back" ? t("Elige la contraportada") : t("Elige la portada"), filters: [{ name: t("Imágenes"), extensions: ["png", "jpg", "jpeg", "webp"] }] });
     if (typeof f === "string") setImage(kind, f);
   };
 
@@ -57,7 +58,7 @@ export function GameScreen() {
         setDragging(false);
         const img = p.paths.find((x) => /\.(png|jpe?g|webp)$/i.test(x));
         if (img) setImage(flippedRef.current ? "back" : "front", img);
-        else if (p.paths.length) app.toast("Arrastra una imagen PNG, JPG o WEBP");
+        else if (p.paths.length) app.toast(t("Arrastra una imagen PNG, JPG o WEBP"));
       }
     });
     return () => { un.then((f) => f()); };
@@ -78,7 +79,7 @@ export function GameScreen() {
     return () => { window.removeEventListener("rb-flip", flip); window.removeEventListener("rb-close", close); };
   }, []);
 
-  if (!g) return <div className="empty"><h1>Elige un juego en la biblioteca</h1></div>;
+  if (!g) return <div className="empty"><h1>{t("Elige un juego en la biblioteca")}</h1></div>;
 
   const sys = app.sys(g.system);
   const fmt = sys?.fmt ?? "ps2";
@@ -99,53 +100,56 @@ export function GameScreen() {
             {!showBack && <div className="face"><Cover id={g.id} title={g.title} fmt={fmt} h={h} image={g.cover} /></div>}
             {showBack && <div className="face backface" style={{ background: c.bg }}>
               {back ? (
-                <img src={back} alt="Contraportada" className={wrapBack ? "wrap-back" : ""}
+                <img src={back} alt={t("Contraportada")} className={wrapBack ? "wrap-back" : ""}
                   onLoad={(e) => { const i = e.currentTarget; setWrapBack(i.naturalWidth / i.naturalHeight > coverRatio(fmt) * 1.6); }} />
               ) : (
                 <div className="back-fallback">
-                  <span className="eyebrow amber">CONTRAPORTADA</span>
-                  <p>No encontré la contraportada. Usa <b>Elegir contraportada</b>, arrastra aquí la imagen, o ponla junto a la ROM terminada en <b>-back</b> o <b>-full</b> (también sirve una subcarpeta "contraportadas").</p>
+                  <span className="eyebrow amber">{t("CONTRAPORTADA")}</span>
+                  <p>
+                    {t("No encontré la contraportada. Usa")} <b>{t("Elegir contraportada")}</b>{t(", arrastra aquí la imagen, o ponla junto a la ROM terminada en")}{" "}
+                    <b>-back</b> {t("o")} <b>-full</b> {t("(también sirve una subcarpeta \"contraportadas\").")}
+                  </p>
                   <dl>
-                    <dt>Consola</dt><dd>{sys?.label}</dd>
-                    <dt>Región</dt><dd>{g.region ?? "—"}</dd>
-                    <dt>Tamaño</dt><dd>{fmtSize(g.size)}</dd>
-                    {g.discs.length > 1 && <><dt>Discos</dt><dd>{g.discs.length}</dd></>}
+                    <dt>{t("Consola")}</dt><dd>{sys?.label}</dd>
+                    <dt>{t("Región")}</dt><dd>{g.region ?? "—"}</dd>
+                    <dt>{t("Tamaño")}</dt><dd>{fmtSize(g.size)}</dd>
+                    {g.discs.length > 1 && <><dt>{t("Discos")}</dt><dd>{g.discs.length}</dd></>}
                   </dl>
                 </div>
               )}
             </div>}
           </div>
         </div>
-        <button className="btn" onClick={() => setFlipped(!flipped)}><IconFlip size={18} />{flipped ? "Ver portada" : "Girar la caja"}</button>
+        <button className="btn" onClick={() => setFlipped(!flipped)}><IconFlip size={18} />{flipped ? t("Ver portada") : t("Girar la caja")}</button>
         <div className="row img-actions">
-          <button className="chip" onClick={() => pick(flipped ? "back" : "front")}>{flipped ? "Elegir contraportada" : "Elegir portada"}</button>
-          {!flipped && <button className="chip" onClick={() => setPicker(true)}>Buscar en internet</button>}
+          <button className="chip" onClick={() => pick(flipped ? "back" : "front")}>{flipped ? t("Elegir contraportada") : t("Elegir portada")}</button>
+          {!flipped && <button className="chip" onClick={() => setPicker(true)}>{t("Buscar en internet")}</button>}
           {(flipped ? g.back : g.cover) && (
-            <button className="chip" onClick={() => setImage(flipped ? "back" : "front", null)}>Quitar</button>
+            <button className="chip" onClick={() => setImage(flipped ? "back" : "front", null)}>{t("Quitar")}</button>
           )}
         </div>
-        {dragging && <div className="drop-hint">Suelta la imagen para usarla como {flipped ? "contraportada" : "portada"}</div>}
+        {dragging && <div className="drop-hint">{flipped ? t("Suelta la imagen para usarla como contraportada") : t("Suelta la imagen para usarla como portada")}</div>}
       </div>
 
       <div className="game-info">
         <div className="row">
           <span className="badge-sys">{sys?.label}</span>
           {g.region && <span className="muted">{g.region}</span>}
-          {g.discs.length > 1 && <span className="disc-chip">{g.discs.length} discos</span>}
-          <span className="muted">Emulador: {emu?.name ?? "—"}{emu && !emu.found ? " (no encontrado)" : ""}</span>
+          {g.discs.length > 1 && <span className="disc-chip">{t("{n} discos", { n: g.discs.length })}</span>}
+          <span className="muted">{t("Emulador:")} {emu?.name ?? "—"}{emu && !emu.found ? ` ${t("(no encontrado)")}` : ""}</span>
         </div>
         <h1 className="game-title">{g.title}</h1>
         <div className="row wrap">
-          <button className="btn pri big" data-autofocus onClick={() => app.launch(g.id)}><IconPlay size={16} />Jugar</button>
-          <button className="btn big" onClick={() => app.toggleFav(g.id)}><span style={{ color: "#FF5FA2", display: "inline-flex" }}><IconHeart size={18} filled={fav} /></span>{fav ? "En favoritos" : "Favorito"}</button>
-          <button className="btn big" onClick={() => setOptsOpen(true)}>Opciones del juego</button>
+          <button className="btn pri big" data-autofocus onClick={() => app.launch(g.id)}><IconPlay size={16} />{t("Jugar")}</button>
+          <button className="btn big" onClick={() => app.toggleFav(g.id)}><span style={{ color: "#FF5FA2", display: "inline-flex" }}><IconHeart size={18} filled={fav} /></span>{fav ? t("En favoritos") : t("Favorito")}</button>
+          <button className="btn big" onClick={() => setOptsOpen(true)}>{t("Opciones del juego")}</button>
         </div>
-        <GameMetaBlock meta={app.snap.data.meta?.[g.id]} onDownload={() => metaDl.run(false)} busy={metaDl.busy} />
+        <GameMetaBlock gameId={g.id} meta={app.snap.data.meta?.[g.id]} onDownload={() => metaDl.run(false)} busy={metaDl.busy} />
         <div className="stat-row">
-          <div><span className="muted">Tiempo jugado</span><b>{fmtTime(st?.play_secs ?? 0)}</b></div>
-          <div><span className="muted">Última vez</span><b>{fmtAgo(st?.last_played ?? 0)}</b></div>
-          <div><span className="muted">Veces abierto</span><b>{st?.launches ?? 0}</b></div>
-          <div><span className="muted">Pantalla completa</span><b>{opts.fullscreen ? "Sí" : "No"}</b></div>
+          <div><span className="muted">{t("Tiempo jugado")}</span><b>{fmtTime(st?.play_secs ?? 0)}</b></div>
+          <div><span className="muted">{t("Última vez")}</span><b>{fmtAgo(st?.last_played ?? 0)}</b></div>
+          <div><span className="muted">{t("Veces abierto")}</span><b>{st?.launches ?? 0}</b></div>
+          <div><span className="muted">{t("Pantalla completa")}</span><b>{opts.fullscreen ? t("Sí") : t("No")}</b></div>
         </div>
         <p className="path muted" title={g.path}>{g.path}</p>
       </div>
@@ -155,18 +159,18 @@ export function GameScreen() {
       {optsOpen && (
         <aside className="pill side-panel" data-modal>
           <div className="row between">
-            <h2>Opciones del juego</h2>
-            <button className="rail small" aria-label="Cerrar" onClick={() => setOptsOpen(false)}><IconX size={18} /></button>
+            <h2>{t("Opciones del juego")}</h2>
+            <button className="rail small" aria-label={t("Cerrar")} onClick={() => setOptsOpen(false)}><IconX size={18} /></button>
           </div>
           <label className="row between">
-            <span>Abrir en pantalla completa</span>
+            <span>{t("Abrir en pantalla completa")}</span>
             <button role="switch" aria-checked={opts.fullscreen} className={`sw${opts.fullscreen ? " on" : ""}`} data-autofocus onClick={() => app.setGameOpts(g.id, { ...opts, fullscreen: !opts.fullscreen })} />
           </label>
           <label className="field">
-            <span>Argumentos extra para {emu?.name ?? "el emulador"}</span>
-            <input defaultValue={opts.extra_args} placeholder="Ej.: -nogui" onBlur={(e) => app.setGameOpts(g.id, { ...opts, extra_args: e.target.value })} />
+            <span>{emu ? t("Argumentos extra para {emu}", { emu: emu.name }) : t("Argumentos extra para el emulador")}</span>
+            <input defaultValue={opts.extra_args} placeholder={t("Ej.: -nogui")} onBlur={(e) => app.setGameOpts(g.id, { ...opts, extra_args: e.target.value })} />
           </label>
-          <p className="muted small">Se guardan solo para este juego y se agregan al final del comando del emulador. Para cambiar la configuración gráfica, ábrela desde el propio emulador.</p>
+          <p className="muted small">{t("Se guardan solo para este juego y se agregan al final del comando del emulador. Para cambiar la configuración gráfica, ábrela desde el propio emulador.")}</p>
         </aside>
       )}
     </div>

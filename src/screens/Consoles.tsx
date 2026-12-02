@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, fileUrl } from "../api";
 import { useApp } from "../state";
+import { t } from "../i18n";
 
 // Ilustraciones propias por tipo de consola (sin logotipos ni diseños de marca).
 function Art({ kind }: { kind: "cart" | "disc" | "hand" | "dual" | "wide" }) {
@@ -32,7 +33,7 @@ export function Consoles() {
     try {
       const imgs = await api.downloadConsoleImages();
       setImages(imgs);
-      if (!silent) app.toast("Fotos de consolas listas");
+      if (!silent) app.toast(t("Fotos de consolas listas"));
     } catch (e) {
       if (!silent) app.toast(String(e));
     } finally {
@@ -53,10 +54,10 @@ export function Consoles() {
   return (
     <div className="consoles">
       <div className="console-head">
-        <h2 className="big">Consolas</h2>
+        <h2 className="big">{t("Consolas")}</h2>
         {missing && (
           <button className="btn" disabled={loading} onClick={() => download(false)}>
-            {loading ? "Descargando fotos…" : "Descargar fotos de consolas"}
+            {loading ? t("Descargando fotos…") : t("Descargar fotos de consolas")}
           </button>
         )}
       </div>
@@ -65,13 +66,13 @@ export function Consoles() {
           const n = counts.get(s.id) ?? 0;
           const emu = app.emulators.find((e) => e.key === s.emulator);
           return (
-            <button key={s.id} className="card console" disabled={!n} onClick={() => { app.setSysFilter(s.id); app.go("library"); app.toast(`Mostrando juegos de ${s.label}`); }}>
+            <button key={s.id} className="card console" disabled={!n} onClick={() => { app.setSysFilter(s.id); app.go("library"); app.toast(t("Mostrando juegos de {console}", { console: s.label })); }}>
               <div className="console-art" style={{ color: COLOR[s.id], background: `radial-gradient(circle at 50% 60%, ${COLOR[s.id]}2E, transparent 70%), var(--s2)` }}>
                 {images[s.id] ? <img src={fileUrl(images[s.id]) ?? undefined} alt="" loading="lazy" /> : <Art kind={KIND[s.id] ?? "disc"} />}
               </div>
               <div className="console-text">
                 <b>{s.label}</b>
-                <span className="muted small">{n === 1 ? "1 juego" : `${n} juegos`} · {emu?.name}{emu && !emu.found ? " (falta)" : ""}</span>
+                <span className="muted small">{n === 1 ? t("1 juego") : t("{n} juegos", { n })} · {emu?.name}{emu && !emu.found ? ` ${t("(falta)")}` : ""}</span>
               </div>
             </button>
           );

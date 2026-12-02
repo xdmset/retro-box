@@ -393,3 +393,4 @@ p code, .small code { display: inline; padding: 1px 6px; border-radius: 5px; whi
 .ctl-state.ok { background: rgba(47,191,113,.15); color: #2fbf71; }
 .ctl-state.wait { background: rgba(92,225,230,.15); color: var(--acc); }
 .ctl-state.manual { background: rgba(255,181,71,.15); color: #e89b1e; }
+.translate-all { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--ln); }

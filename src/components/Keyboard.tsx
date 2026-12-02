@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "../i18n";
 
 // Teclado en pantalla para escribir con el control. Escribe en vivo sobre el campo de texto
 // (así el buscador filtra mientras escribes).
@@ -36,7 +37,7 @@ export function Keyboard({ target, onClose, bind }: Props) {
   const [value, setValue] = useState(target.value);
   const [caps, setCaps] = useState(false);
   const [original] = useState(target.value);
-  const label = target.getAttribute("aria-label") || target.placeholder || target.closest("label")?.textContent?.trim() || "Escribe";
+  const label = target.getAttribute("aria-label") || target.placeholder || target.closest("label")?.textContent?.trim() || t("Escribe");
   const max = target.maxLength > 0 ? target.maxLength : 64;
 
   const write = (v: string) => {
@@ -73,19 +74,19 @@ export function Keyboard({ target, onClose, bind }: Props) {
           </div>
         ))}
         <div className="osk-row">
-          <button className={`osk-key wide${caps ? " on" : ""}`} onClick={api.toggleCaps}>Mayús</button>
-          <button className="osk-key space" onClick={() => api.type(" ")}>Espacio</button>
-          <button className="osk-key wide" onClick={api.backspace}>⌫ Borrar</button>
-          <button className="osk-key wide" onClick={api.cancel}>Cancelar</button>
-          <button className="osk-key wide pri" onClick={api.accept}>Aceptar</button>
+          <button className={`osk-key wide${caps ? " on" : ""}`} onClick={api.toggleCaps}>{t("Mayús")}</button>
+          <button className="osk-key space" onClick={() => api.type(" ")}>{t("Espacio")}</button>
+          <button className="osk-key wide" onClick={api.backspace}>⌫ {t("Borrar")}</button>
+          <button className="osk-key wide" onClick={api.cancel}>{t("Cancelar")}</button>
+          <button className="osk-key wide pri" onClick={api.accept}>{t("Aceptar")}</button>
         </div>
         <div className="osk-hints">
-          <span><b className="key">A</b>Escribir</span>
-          <span><b className="key">B</b>Borrar</span>
-          <span><b className="key">X</b>Espacio</span>
-          <span><b className="key">Y</b>Mayús</span>
-          <span><b className="key">Start</b>Aceptar</span>
-          <span><b className="key">Select</b>Cancelar</span>
+          <span><b className="key">A</b>{t("Escribir")}</span>
+          <span><b className="key">B</b>{t("Borrar")}</span>
+          <span><b className="key">X</b>{t("Espacio")}</span>
+          <span><b className="key">Y</b>{t("Mayús")}</span>
+          <span><b className="key">Start</b>{t("Aceptar")}</span>
+          <span><b className="key">Select</b>{t("Cancelar")}</span>
         </div>
       </div>
     </div>

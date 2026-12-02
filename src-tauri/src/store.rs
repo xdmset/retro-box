@@ -70,6 +70,8 @@ pub struct Settings {
     /// Carpeta de capturas para el Diario.
     pub screenshots_dir: Option<String>,
     pub emulators: BTreeMap<String, EmuConfig>,
+    /// Idioma de la interfaz: "es" o "en".
+    pub lang: String,
 }
 
 impl Default for Settings {
@@ -84,6 +86,7 @@ impl Default for Settings {
             own_covers_dir: None,
             screenshots_dir: None,
             emulators: EMULATORS.iter().map(|e| (e.key.to_string(), EmuConfig::default())).collect(),
+            lang: "es".into(),
         }
     }
 }
@@ -114,6 +117,9 @@ pub struct Data {
     /// Descripción, ESRB, fecha… de LaunchBox Games DB, por id de juego.
     #[serde(default)]
     pub meta: BTreeMap<String, crate::metadata::GameMeta>,
+    /// Descripciones traducidas al español (id del juego → texto), hechas con el traductor sin internet.
+    #[serde(default)]
+    pub meta_es: BTreeMap<String, String>,
 }
 
 impl Data {

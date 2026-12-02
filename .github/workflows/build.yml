@@ -43,6 +43,9 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Revisar traducciones
+        run: npm run i18n
+
       - name: Descargar emuladores (se incluyen en el instalador)
         shell: bash
         env:

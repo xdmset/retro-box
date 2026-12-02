@@ -2,17 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
+import { t } from "../i18n";
 import { Cover, gameColors, HeroCover } from "../components/Cover";
 import { IconFolder, IconLeft, IconRight, IconX } from "../components/Icons";
 import type { Game, Shot } from "../types";
 
 function group(ts: number): string {
   const days = (Date.now() / 1000 - ts) / 86400;
-  if (new Date(ts * 1000).toDateString() === new Date().toDateString()) return "Hoy";
-  if (days < 7) return "Esta semana";
-  if (days < 14) return "Hace dos semanas";
-  if (days < 31) return "Este mes";
-  return "Antes";
+  if (new Date(ts * 1000).toDateString() === new Date().toDateString()) return t("Hoy");
+  if (days < 7) return t("Esta semana");
+  if (days < 14) return t("Hace dos semanas");
+  if (days < 31) return t("Este mes");
+  return t("Antes");
 }
 
 export function Journal() {
@@ -48,8 +49,8 @@ export function Journal() {
   return (
     <div className="journal">
       <div className="section-head">
-        <h2 className="big">Juegos recientes</h2>
-        <span className="muted">{fmtTime(total)} en total · {games.length} juegos · {snap.data.favorites.length} favoritos</span>
+        <h2 className="big">{t("Juegos recientes")}</h2>
+        <span className="muted">{t("{time} en total", { time: fmtTime(total) })} · {games.length === 1 ? t("1 juego") : t("{n} juegos", { n: games.length })} · {snap.data.favorites.length === 1 ? t("1 favorito") : t("{n} favoritos", { n: snap.data.favorites.length })}</span>
       </div>
 
       <div className="jrow-wrap" onMouseLeave={() => setBgId(null)}>
@@ -64,12 +65,12 @@ export function Journal() {
         </div>
         {!played.length ? (
           <div className="empty small">
-            <h3>Todavía no has jugado nada</h3>
-            <p>Cuando abras un juego desde Retro Box, aquí aparecerá con su tiempo jugado.</p>
+            <h3>{t("Todavía no has jugado nada")}</h3>
+            <p>{t("Cuando abras un juego desde Retro Box, aquí aparecerá con su tiempo jugado.")}</p>
           </div>
         ) : (
           <>
-            <button className="arr round left" aria-label="Ver juegos anteriores" onClick={() => rowRef.current?.scrollBy({ left: -320, behavior: "smooth" })}><IconLeft size={18} /></button>
+            <button className="arr round left" aria-label={t("Ver juegos anteriores")} onClick={() => rowRef.current?.scrollBy({ left: -320, behavior: "smooth" })}><IconLeft size={18} /></button>
             <div className="jrow nosb" ref={rowRef}>
               {played.slice(0, 14).map((g, i) => {
                 const st = stats[g.id];
@@ -89,30 +90,30 @@ export function Journal() {
                 );
               })}
             </div>
-            <button className="arr round right" aria-label="Ver más juegos recientes" onClick={() => rowRef.current?.scrollBy({ left: 320, behavior: "smooth" })}><IconRight size={18} /></button>
+            <button className="arr round right" aria-label={t("Ver más juegos recientes")} onClick={() => rowRef.current?.scrollBy({ left: 320, behavior: "smooth" })}><IconRight size={18} /></button>
           </>
         )}
       </div>
 
       <div className="section-head left">
-        <h2>Capturas</h2>
+        <h2>{t("Capturas")}</h2>
         {shots.length > 0 && (
           <button className="chip sort-btn" onClick={() => setShotSort(shotSort === "rec" ? "name" : "rec")}>
-            ORDENAR POR <span className="acc">{shotSort === "rec" ? "MÁS RECIENTES" : "NOMBRE"}</span>
+            {t("ORDENAR POR")} <span className="acc">{shotSort === "rec" ? t("MÁS RECIENTES") : t("NOMBRE")}</span>
           </button>
         )}
         <span className="muted push">{snap.data.settings.screenshots_dir ?? ""}</span>
       </div>
       {!snap.data.settings.screenshots_dir ? (
         <div className="pill notice">
-          <span>Elige la carpeta donde tu emulador guarda las capturas de pantalla y aparecerán aquí.</span>
+          <span>{t("Elige la carpeta donde tu emulador guarda las capturas de pantalla y aparecerán aquí.")}</span>
           <button className="btn" onClick={async () => {
-            const dir = await open({ directory: true, title: "Carpeta de capturas" });
+            const dir = await open({ directory: true, title: t("Carpeta de capturas") });
             if (typeof dir === "string") await app.saveSettings({ ...snap.data.settings, screenshots_dir: dir });
-          }}><IconFolder size={18} />Elegir carpeta</button>
+          }}><IconFolder size={18} />{t("Elegir carpeta")}</button>
         </div>
       ) : !shots.length ? (
-        <div className="muted pad">No hay capturas en esa carpeta todavía.</div>
+        <div className="muted pad">{t("No hay capturas en esa carpeta todavía.")}</div>
       ) : (
         <div className="shots">
           {sortedShots.slice(0, 4).map((s) => (
@@ -129,7 +130,7 @@ export function Journal() {
           <img className="shot-big" src={fileUrl(shotOpen.path) ?? undefined} alt={shotOpen.name} />
           <div className="row light">
             <span>{shotOpen.name} · {fmtAgo(shotOpen.modified)}</span>
-            <button className="btn" data-autofocus onClick={() => setShotOpen(null)}><IconX size={16} />Cerrar</button>
+            <button className="btn" data-autofocus onClick={() => setShotOpen(null)}><IconX size={16} />{t("Cerrar")}</button>
           </div>
         </div>
       )}

@@ -9,6 +9,7 @@ mod library;
 mod metadata;
 mod store;
 mod systems;
+mod translator;
 
 use emulators::{EmuConfig, EMULATORS};
 use serde::Serialize;
@@ -410,6 +411,48 @@ fn open_emulator(state: State<AppState>, key: String) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir {}: {e}", def.name))
 }
 
+/// ¿Está descargado el traductor sin internet?
+#[tauri::command]
+fn translator_status(state: State<AppState>) -> translator::Status {
+    translator::status(&state.dir)
+}
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    done: u64,
+    total: u64,
+}
+
+/// Descarga el modelo de traducción inglés → español (~37 MB, una sola vez).
+#[tauri::command]
+async fn download_translator(app: AppHandle, state: State<'_, AppState>) -> Result<translator::Status, String> {
+    let app2 = app.clone();
+    let last = std::sync::atomic::AtomicU64::new(0);
+    translator::download(&state.dir, move |done, total| {
+        // Avisa cada ~256 KB para no saturar la interfaz.
+        if done - last.load(Ordering::Relaxed) > 256 * 1024 || done == total {
+            last.store(done, Ordering::Relaxed);
+            let _ = app2.emit("translator-progress", Progress { done, total });
+        }
+    })
+    .await?;
+    Ok(translator::status(&state.dir))
+}
+
+/// Un archivo del modelo, como bytes crudos (para el Web Worker de traducción).
+#[tauri::command]
+fn translator_file(state: State<AppState>, name: String) -> Result<tauri::ipc::Response, String> {
+    translator::read_file(&state.dir, &name).map(tauri::ipc::Response::new)
+}
+
+/// Guarda descripciones traducidas (id del juego → texto en español).
+#[tauri::command]
+fn save_translations(state: State<AppState>, items: std::collections::HashMap<String, String>) -> Result<(), String> {
+    let mut d = state.data.lock().unwrap();
+    d.meta_es.extend(items);
+    state.save(&d)
+}
+
 /// Portadas de libretro-thumbnails que se parecen a `query` (por defecto, el título del juego).
 #[tauri::command]
 async fn cover_candidates(state: State<'_, AppState>, id: String, query: Option<String>) -> Result<Vec<covers::Candidate>, String> {
@@ -663,6 +706,10 @@ pub fn run() {
             download_metadata,
             cover_candidates,
             controls_status,
+            translator_status,
+            download_translator,
+            translator_file,
+            save_translations,
             configure_controls,
             open_emulator,
             set_cover_from_libretro,

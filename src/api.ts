@@ -1,6 +1,13 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke as rawInvoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { locale, t } from "./i18n";
+import { tb } from "./i18n/backend";
 import type { BiosStatus, EmuControl, EmuInfo, Game, GameOpts, Settings, Shot, Snapshot } from "./types";
+
+/** Llama al backend; sus errores (en español) llegan traducidos al idioma de la interfaz. */
+function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  return rawInvoke<T>(cmd, args).catch((e) => { throw tb(String(e)); });
+}
 
 /** Llamadas al backend de Rust. */
 export const api = {
@@ -25,6 +32,9 @@ export const api = {
   controlsStatus: () => invoke<EmuControl[]>("controls_status"),
   configureControls: () => invoke<EmuControl[]>("configure_controls"),
   openEmulator: (key: string) => invoke<void>("open_emulator", { key }),
+  translatorStatus: () => invoke<{ ready: boolean; bytes: number }>("translator_status"),
+  downloadTranslator: () => invoke<{ ready: boolean; bytes: number }>("download_translator"),
+  saveTranslations: (items: Record<string, string>) => invoke<void>("save_translations", { items }),
   pads: () => invoke<{ id: number; name: string; guid: string }[]>("get_pads"),
   quit: () => invoke<void>("quit_app"),
 };
@@ -48,19 +58,19 @@ export function fileUrl(path: string | null | undefined): string | null {
 
 /** "11 h 20 min" */
 export function fmtTime(secs: number): string {
-  if (secs < 60) return secs > 0 ? "< 1 min" : "Sin jugar";
+  if (secs < 60) return secs > 0 ? t("< 1 min") : t("Sin jugar");
   const m = Math.round(secs / 60);
-  if (m < 60) return `${m} min`;
-  return `${Math.floor(m / 60)} h ${m % 60} min`;
+  if (m < 60) return t("{m} min", { m });
+  return t("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 });
 }
 
 /** "Hoy", "Ayer", "Hace 5 días" */
 export function fmtAgo(ts: number): string {
-  if (!ts) return "Nunca";
+  if (!ts) return t("Nunca");
   const days = Math.floor((Date.now() / 1000 - ts) / 86400);
   const today = new Date().toDateString() === new Date(ts * 1000).toDateString();
-  if (today) return "Hoy";
-  if (days <= 1) return "Ayer";
-  if (days < 30) return `Hace ${days} días`;
-  return new Date(ts * 1000).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
+  if (today) return t("Hoy");
+  if (days <= 1) return t("Ayer");
+  if (days < 30) return t("Hace {n} días", { n: days });
+  return new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }

@@ -1,7 +1,7 @@
 # Retro Box — guía para Claude Code
 
 Launcher retro multiconsola, **offline**, para **Windows y Linux**. Tauri 2 (Rust) + React 19 + Vite + TypeScript.
-Todo el texto de la interfaz y los comentarios van en **español (México)**.
+Los comentarios van en **español (México)**. La interfaz es bilingüe (español/inglés, switch en Ajustes → Apariencia): todo texto visible se escribe en español dentro de `t("…")` (`src/i18n/index.ts`) y su inglés va en `src/i18n/en.ts` con la frase en español como clave; variables con `{nombre}`. `npm run i18n` revisa que no falte ninguna (también corre en CI). Los mensajes del backend se escriben en español y se traducen al llegar al frontend con plantillas en `src/i18n/backend.ts` (`tb()`, aplicado en `api.ts`).
 
 ## Comandos
 
@@ -11,6 +11,7 @@ npm run app:dev            # app con recarga en vivo
 npm run app:build          # instaladores en src-tauri/target/release/bundle/
 npm run emuladores         # descarga los emuladores oficiales en emulators/ (RETROBOX_SOLO=clave para uno solo)
 npx tsc --noEmit           # revisar tipos del frontend
+npm run i18n               # revisar que cada t("…") tenga su inglés
 cd src-tauri && cargo test # pruebas del backend (deben pasar todas)
 ```
 
@@ -29,6 +30,7 @@ Versiones fijadas: el crate `tauri` resuelve a 2.12.x, así que `@tauri-apps/api
 - `gamepad.rs`: gilrs → eventos `pad` (A/B/X/Y/flechas/LB/RB/Start/Select) con repetición; se pausa mientras hay un juego abierto. La lista de controles vive en `AppState.pads` y la interfaz la pide al arrancar con `get_pads` (gilrs no manda "conectado" de los controles que ya estaban puestos); se revisa cada segundo.
 - `controls.rs`: antes de lanzar, si hay control conectado y el emulador no tiene uno asignado: PCSX2 → asignaciones `SDL-0/...` en `[Pad1]` (se agregan junto a las de teclado; el INI admite claves repetidas); Dolphin (solo Windows) → `[GCPad1]` con `XInput/0/Gamepad` si estaba en teclado. RetroArch recibe `joypad_autoconfig_dir` con los perfiles `autoconfig/` incluidos (Linux/udev no reconoce mandos sin ellos). Mesen 2 y PPSSPP asignan solos; mGBA, melonDS y ares necesitan índices/GUID de SDL impredecibles → se configuran en el propio emulador.
 - `metadata.rs`: descripción, ESRB, fecha, género y estudio desde LaunchBox Games DB (`Metadata.zip` público, ~110 MB, sin llave). Se lee el XML en streaming, se guarda solo lo de nuestras 13 consolas en `<datos>/metadatos/indice.json` (~29 MB) y se asigna por título normalizado + nombres alternos (`Data.meta`). Se rebaja si tiene más de 30 días; al escanear, los juegos nuevos toman sus metadatos solos.
+- `translator.rs` + `src/translate.ts` + `public/bergamot/`: traducción sin internet de las descripciones (inglés → español) con Bergamot v0.6.0, el motor de Firefox (WASM + JS van en la app; el paquete npm `@browsermt/bergamot-translator` da basura en WebKitGTK, no usarlo). El modelo en→es v2.x (~37 MB) se baja del registro de Firefox Remote Settings a `<datos>/traduccion/enes/` verificando SHA-256; la interfaz lo pide como bytes (`translator_file`, `ipc::Response`) y lo pasa a un Web Worker. Requiere `'wasm-unsafe-eval'` en la CSP. Lo traducido se guarda en `Data.meta_es`.
 - Actualizaciones: `tauri-plugin-updater` con `latest.json` de la última versión publicada en GitHub Releases. Firma con la llave `~/.tauri/retrobox.key` (secreto `TAURI_SIGNING_PRIVATE_KEY` del repo; sin él, CI compila sin archivos de actualización usando `tauri.sin-actualizaciones.conf.json`). Windows y AppImage se instalan solos; .deb/.rpm abren la página de descarga. Solo llegan las versiones **publicadas** (los borradores no).
 - `store.rs`: todo se guarda en `retrobox.json` en la carpeta de datos (`%APPDATA%\com.retrobox.app` / `~/.local/share/com.retrobox.app`).
 - `lib.rs`: comandos de Tauri. `launch_game` lanza el emulador, cuenta el tiempo y emite `game-started`/`game-ended`. Para PS1 con varios discos genera un `.m3u` en `<datos>/m3u/` y comprueba que exista el núcleo.

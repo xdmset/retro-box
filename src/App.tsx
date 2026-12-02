@@ -4,6 +4,7 @@ import { api, fileUrl, on } from "./api";
 import { UpdateBanner } from "./components/Updates";
 import { blip, focusFirst, move, setPadMode, type Dir } from "./nav";
 import { useApp } from "./state";
+import { locale, t } from "./i18n";
 import { IconGear, IconHome, IconMoon, IconPad, IconPeople, IconPower, IconSun } from "./components/Icons";
 import { Library } from "./screens/Library";
 import { Journal } from "./screens/Journal";
@@ -28,8 +29,8 @@ function Clock() {
   }, []);
   return (
     <div className="pill clock">
-      <span className="clock-time">{now.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
-      <span className="clock-date">{now.toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" })}</span>
+      <span className="clock-time">{now.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+      <span className="clock-date">{now.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" })}</span>
     </div>
   );
 }
@@ -178,50 +179,50 @@ export default function App() {
   const hints: { k: string; label: string; act: () => void }[] =
     screen === "game"
       ? [
-          { k: "A", label: "Jugar", act: () => app.current && app.launch(app.current.id) },
-          { k: "X", label: "Favorito", act: () => app.current && app.toggleFav(app.current.id) },
-          { k: "Y", label: "Girar caja", act: () => window.dispatchEvent(new CustomEvent("rb-flip")) },
-          { k: "B", label: "Atrás", act: () => go("library") },
+          { k: "A", label: t("Jugar"), act: () => app.current && app.launch(app.current.id) },
+          { k: "X", label: t("Favorito"), act: () => app.current && app.toggleFav(app.current.id) },
+          { k: "Y", label: t("Girar caja"), act: () => window.dispatchEvent(new CustomEvent("rb-flip")) },
+          { k: "B", label: t("Atrás"), act: () => go("library") },
         ]
       : screen === "library" || screen === "journal"
         ? [
-            { k: "A", label: "Abrir", act: () => (document.activeElement as HTMLElement)?.click() },
-            { k: "X", label: "Favorito", act: () => { const id = (document.activeElement as HTMLElement)?.closest<HTMLElement>("[data-game-id]")?.dataset.gameId; if (id) app.toggleFav(id); else app.toast("Selecciona un juego primero"); } },
-            { k: "Y", label: "Buscar", act: () => { go("library"); window.setTimeout(() => document.getElementById("search")?.focus(), 80); } },
-            { k: "LB/RB", label: "Cambiar sección", act: () => go(screen === "library" ? "journal" : "library") },
+            { k: "A", label: t("Abrir"), act: () => (document.activeElement as HTMLElement)?.click() },
+            { k: "X", label: t("Favorito"), act: () => { const id = (document.activeElement as HTMLElement)?.closest<HTMLElement>("[data-game-id]")?.dataset.gameId; if (id) app.toggleFav(id); else app.toast(t("Selecciona un juego primero")); } },
+            { k: "Y", label: t("Buscar"), act: () => { go("library"); window.setTimeout(() => document.getElementById("search")?.focus(), 80); } },
+            { k: "LB/RB", label: t("Cambiar sección"), act: () => go(screen === "library" ? "journal" : "library") },
           ]
-        : [{ k: "B", label: "Biblioteca", act: () => go("library") }];
+        : [{ k: "B", label: t("Biblioteca"), act: () => go("library") }];
 
   return (
     <div className={`shell ${dark ? "theme-dark" : "theme-light"}`}>
       {settings.scanlines && <div className="scanlines" aria-hidden="true" />}
 
       <Clock />
-      <nav aria-label="Secciones" className="pill topnav">
-        <button className={`chip${screen === "library" ? " on" : ""}`} onClick={() => go("library")}>Biblioteca</button>
-        <button className={`chip${screen === "journal" ? " on" : ""}`} onClick={() => go("journal")}>Diario</button>
+      <nav aria-label={t("Secciones")} className="pill topnav">
+        <button className={`chip${screen === "library" ? " on" : ""}`} onClick={() => go("library")}>{t("Biblioteca")}</button>
+        <button className={`chip${screen === "journal" ? " on" : ""}`} onClick={() => go("journal")}>{t("Diario")}</button>
       </nav>
       <div className="topright">
         <button className="pill status" onClick={() => go("players")}>
           <span className={`led${pads.length ? "" : " off"}`} />
-          {pads.length === 1 ? "1 control" : `${pads.length} controles`}
+          {pads.length === 1 ? t("1 control") : t("{n} controles", { n: pads.length })}
         </button>
-        <button className="rail" aria-label="Cambiar tema claro u oscuro" onClick={() => app.saveSettings({ ...settings, theme: dark ? "light" : "dark" })}>
+        <button className="rail" aria-label={t("Cambiar tema claro u oscuro")} onClick={() => app.saveSettings({ ...settings, theme: dark ? "light" : "dark" })}>
           {dark ? <IconSun /> : <IconMoon />}
         </button>
       </div>
 
       <div className="rails left">
-        <button className={rail("library")} aria-label="Inicio" style={{ color: "#FF5FA2" }} onClick={() => go("library")}><IconHome size={26} /></button>
-        <button className={`${rail("profile")} avatar-rail`} aria-label="Perfil" onClick={() => go("profile")}>
+        <button className={rail("library")} aria-label={t("Inicio")} style={{ color: "#FF5FA2" }} onClick={() => go("library")}><IconHome size={26} /></button>
+        <button className={`${rail("profile")} avatar-rail`} aria-label={t("Perfil")} onClick={() => go("profile")}>
           {photo ? <img src={photo} alt="" /> : <span className="p1" style={{ color: PROFILE_COLORS[snap.data.profile.color] ?? "#E89B1E" }}>P1</span>}
         </button>
-        <button className={rail("settings")} aria-label="Ajustes" onClick={() => go("settings")}><IconGear size={26} /></button>
+        <button className={rail("settings")} aria-label={t("Ajustes")} onClick={() => go("settings")}><IconGear size={26} /></button>
       </div>
       <div className="rails right">
-        <button className={rail("consoles")} aria-label="Consolas" style={{ color: "var(--acc)" }} onClick={() => go("consoles")}><IconPad size={28} /></button>
-        <button className="rail" aria-label="Salir" onClick={() => app.setPowerOpen(true)}><IconPower size={26} /></button>
-        <button className={rail("players")} aria-label="Jugadores" style={{ color: "#2FBF71" }} onClick={() => go("players")}><IconPeople size={28} /></button>
+        <button className={rail("consoles")} aria-label={t("Consolas")} style={{ color: "var(--acc)" }} onClick={() => go("consoles")}><IconPad size={28} /></button>
+        <button className="rail" aria-label={t("Salir")} onClick={() => app.setPowerOpen(true)}><IconPower size={26} /></button>
+        <button className={rail("players")} aria-label={t("Jugadores")} style={{ color: "#2FBF71" }} onClick={() => go("players")}><IconPeople size={28} /></button>
       </div>
 
       <main key={screen} className="screen">
@@ -251,20 +252,20 @@ export default function App() {
 
       {app.playing && (
         <div className="overlay playing" data-modal>
-          <span className="eyebrow">EN JUEGO</span>
-          <h1>{playingGame?.title ?? "Juego"}</h1>
-          <p>{app.playing.emu} está abierto. Cierra el emulador para volver a Retro Box; el tiempo jugado se guarda solo.</p>
+          <span className="eyebrow">{t("EN JUEGO")}</span>
+          <h1>{playingGame?.title ?? t("Juego")}</h1>
+          <p>{t("{emu} está abierto. Cierra el emulador para volver a Retro Box; el tiempo jugado se guarda solo.", { emu: app.playing.emu })}</p>
         </div>
       )}
 
       {app.powerOpen && (
         <div className="overlay dim" data-modal onClick={(e) => e.target === e.currentTarget && app.setPowerOpen(false)}>
           <div className="pill dialog">
-            <h2>¿Salir de Retro Box?</h2>
-            <p>Tus partidas y tiempo de juego ya están guardados en esta PC.</p>
+            <h2>{t("¿Salir de Retro Box?")}</h2>
+            <p>{t("Tus partidas y tiempo de juego ya están guardados en esta PC.")}</p>
             <div className="row">
-              <button className="btn" data-autofocus onClick={() => app.setPowerOpen(false)}>Cancelar</button>
-              <button className="btn pri" onClick={() => api.quit()}>Salir</button>
+              <button className="btn" data-autofocus onClick={() => app.setPowerOpen(false)}>{t("Cancelar")}</button>
+              <button className="btn pri" onClick={() => api.quit()}>{t("Salir")}</button>
             </div>
           </div>
         </div>

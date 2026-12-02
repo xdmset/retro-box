@@ -42,6 +42,8 @@ export interface Settings {
   own_covers_dir: string | null;
   screenshots_dir: string | null;
   emulators: Record<string, EmuConfig>;
+  /** Idioma de la interfaz. */
+  lang: "es" | "en";
 }
 
 export interface Profile {
@@ -59,6 +61,8 @@ export interface Data {
   game_opts: Record<string, GameOpts>;
   /** Metadatos de LaunchBox Games DB por id de juego. */
   meta: Record<string, GameMeta>;
+  /** Descripciones traducidas al español (id del juego → texto). */
+  meta_es: Record<string, string>;
 }
 
 export interface GameMeta {

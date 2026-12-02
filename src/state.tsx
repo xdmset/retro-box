@@ -1,3 +1,5 @@
+import { tb } from "./i18n/backend";
+import { setLang, t } from "./i18n";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, fmtTime, on } from "./api";
 import type { EmuInfo, Game, GameOpts, Screen, Settings, Snapshot, SystemDef } from "./types";
@@ -32,6 +34,8 @@ interface Ctx {
   refresh: () => Promise<void>;
   setProfileLocal: (p: Partial<Snapshot["data"]["profile"]>) => void;
   updateGame: (g: Game) => void;
+  /** Agrega descripciones traducidas (ya guardadas en el backend). */
+  mergeMetaEs: (items: Record<string, string>) => void;
   powerOpen: boolean;
   setPowerOpen: (b: boolean) => void;
   focusedGame: string | null;
@@ -48,6 +52,8 @@ export function useApp(): Ctx {
 
 export function AppProvider({ initial, children }: { initial: Snapshot; children: ReactNode }) {
   const [snap, setSnap] = useState(initial);
+  // El idioma se fija antes de dibujar a los hijos, así todos los t("…") usan el actual.
+  setLang(snap.data.settings.lang);
   const [screen, setScreen] = useState<Screen>("library");
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [sysFilter, setSysFilter] = useState<string | null>(null);
@@ -72,8 +78,8 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
       on<string>("game-started", () => {}),
       on<{ id: string; secs: number; error: string | null }>("game-ended", async (e) => {
         setPlaying(null);
-        if (e.error) toast(e.error);
-        else toast(`Sesión guardada: ${fmtTime(e.secs)} jugados`);
+        if (e.error) toast(tb(e.error));
+        else toast(t("Sesión guardada: {time} jugados", { time: fmtTime(e.secs) }));
         await refresh();
       }),
     ];
@@ -106,7 +112,7 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     toggleFav: async (id) => {
       const fav = await api.toggleFavorite(id);
       setSnap((s) => ({ ...s, data: { ...s.data, favorites: fav ? [...s.data.favorites, id] : s.data.favorites.filter((f) => f !== id) } }));
-      toast(fav ? "Añadido a favoritos" : "Quitado de favoritos");
+      toast(fav ? t("Añadido a favoritos") : t("Quitado de favoritos"));
     },
     isFav: (id) => snap.data.favorites.includes(id),
     saveSettings: async (settings) => {
@@ -124,7 +130,7 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
       try {
         const games = await api.scan();
         setSnap((s) => ({ ...s, data: { ...s.data, library: games } }));
-        toast(games.length ? `Biblioteca actualizada: ${games.length} juegos` : "No se encontraron juegos en tus carpetas");
+        toast(games.length === 1 ? t("Biblioteca actualizada: 1 juego") : games.length ? t("Biblioteca actualizada: {n} juegos", { n: games.length }) : t("No se encontraron juegos en tus carpetas"));
       } catch (e) {
         toast(String(e));
       } finally {
@@ -139,6 +145,7 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     refresh,
     setProfileLocal: (p) => setSnap((s) => ({ ...s, data: { ...s.data, profile: { ...s.data.profile, ...p } } })),
     updateGame: (g) => setSnap((s) => ({ ...s, data: { ...s.data, library: s.data.library.map((x) => (x.id === g.id ? g : x)) } })),
+    mergeMetaEs: (items) => setSnap((s) => ({ ...s, data: { ...s.data, meta_es: { ...(s.data.meta_es ?? {}), ...items } } })),
     powerOpen,
     setPowerOpen,
     focusedGame,
