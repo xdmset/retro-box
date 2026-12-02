@@ -15,6 +15,9 @@ import { Consoles } from "./screens/Consoles";
 import { Keyboard, type KeyboardApi } from "./components/Keyboard";
 import type { Screen } from "./types";
 
+/** Tecla que equivale a cada botón del control (barra de pistas en modo teclado). */
+const KEYS: Record<string, string> = { A: "Enter", B: "Esc", X: "F", Y: "/", "LB/RB": "Q / E", Start: "Enter", Select: "—" };
+
 export interface PadInfo { id: number; name: string; guid: string }
 
 function Clock() {
@@ -38,6 +41,8 @@ export default function App() {
   const dark = settings.theme !== "light";
   const [pads, setPads] = useState<PadInfo[]>([]);
   const [lastPress, setLastPress] = useState<Record<number, string>>({});
+  // Último tipo de entrada usado: decide qué muestra la barra de pistas (botones, teclas o nada).
+  const [input, setInput] = useState<"pad" | "key" | "mouse">("mouse");
   // Teclado en pantalla: campo de texto que se está editando con el control.
   const [oskTarget, setOskTarget] = useState<HTMLInputElement | null>(null);
   const oskApi = useRef<KeyboardApi | null>(null);
@@ -47,7 +52,7 @@ export default function App() {
   useEffect(() => {
     const p = on<PadInfo[]>("pads", setPads);
     // Los que ya estaban conectados antes de abrir la ventana.
-    api.pads().then(setPads).catch(() => {});
+    api.pads().then((p) => { setPads(p); if (p.length) setInput("pad"); }).catch(() => {});
     return () => { p.then((f) => f()); };
   }, []);
 
@@ -126,13 +131,16 @@ export default function App() {
       }
     };
     const unPad = on<{ button: string; pad: number }>("pad", (e) => {
+      setInput("pad");
       setLastPress((p) => ({ ...p, [e.pad]: e.button }));
       handle(e.button, "pad");
     });
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.tagName === "INPUT";
       const map: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", Escape: "B" };
-      if (!typing) Object.assign(map, { ArrowLeft: "Left", ArrowRight: "Right", Enter: "A" });
+      // Teclas equivalentes a los botones del control (las que muestra la barra de pistas con teclado).
+      if (!typing) Object.assign(map, { ArrowLeft: "Left", ArrowRight: "Right", Enter: "A", f: "X", F: "X", "/": "Y", g: "Y", G: "Y", q: "LB", Q: "LB", e: "RB", E: "RB" });
+      if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey) setInput("key");
       if (e.key === "F11") {
         e.preventDefault();
         const w = getCurrentWindow();
@@ -142,7 +150,15 @@ export default function App() {
       const b = map[e.key];
       if (b) { e.preventDefault(); handle(b, "key"); }
     };
-    const onMouse = () => setPadMode(false);
+    // Solo un movimiento real del mouse (no el temblor de la mesa) oculta la barra de pistas.
+    let lastXY: [number, number] | null = null;
+    const onMouse = (e: MouseEvent) => {
+      if (lastXY && Math.abs(e.screenX - lastXY[0]) + Math.abs(e.screenY - lastXY[1]) > 6) {
+        setPadMode(false);
+        setInput("mouse");
+      }
+      lastXY = [e.screenX, e.screenY];
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousemove", onMouse);
     return () => {
@@ -218,11 +234,15 @@ export default function App() {
         {screen === "consoles" && <Consoles />}
       </main>
 
-      <div className="pill hints">
-        {hints.map((h) => (
-          <button key={h.k} className="hint" onClick={h.act}><span className="key">{h.k}</span>{h.label}</button>
-        ))}
-      </div>
+      {input !== "mouse" && (input === "key" || pads.length > 0) && (
+        <div className="pill hints">
+          {hints.map((h) => (
+            <button key={h.k} className="hint" onClick={h.act}>
+              <span className={`key${input === "key" ? " kb" : ""}`}>{input === "key" ? (screen === "game" && h.k === "Y" ? "G" : KEYS[h.k] ?? h.k) : h.k}</span>{h.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {oskTarget && <Keyboard target={oskTarget} onClose={() => setOskTarget(null)} bind={(api) => { oskApi.current = api; }} />}
 
