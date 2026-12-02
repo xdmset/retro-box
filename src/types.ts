@@ -126,3 +126,14 @@ export interface Shot {
 }
 
 export type Screen = "library" | "journal" | "game" | "settings" | "profile" | "players" | "consoles";
+
+/** Cómo recibe el control cada emulador. */
+export interface EmuControl {
+  key: string;
+  name: string;
+  consoles: string;
+  /** "auto": lo detecta solo · "retrobox": Retro Box lo configura · "manual": se asigna en el emulador. */
+  mode: "auto" | "retrobox" | "manual";
+  ready: boolean | null;
+  found: boolean;
+}

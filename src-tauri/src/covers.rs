@@ -282,6 +282,103 @@ pub async fn download_missing(data_dir: &Path, games: &[Game], mut progress: imp
     Ok(CoverResult { found, total, errors })
 }
 
+/// Portada candidata para elegir a mano.
+#[derive(serde::Serialize)]
+pub struct Candidate {
+    pub name: String,
+    /// Vista previa (raw.githubusercontent.com).
+    pub url: String,
+}
+
+/// Palabras de un título para comparar (minúsculas, sin signos).
+fn words(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && *w != "the")
+        .map(str::to_string)
+        .collect()
+}
+
+/// Ordena los nombres por parecido con lo buscado: cuántas palabras coinciden, y si el nombre limpio es igual.
+pub fn rank<'a>(query: &str, names: &'a [String], limit: usize) -> Vec<&'a String> {
+    let q = words(query);
+    let qk = key(query);
+    if q.is_empty() {
+        return vec![];
+    }
+    let mut scored: Vec<(i64, &String)> = names
+        .iter()
+        .filter_map(|n| {
+            let w = words(n);
+            let hits = q.iter().filter(|x| w.iter().any(|y| y == *x || (x.len() >= 4 && y.starts_with(x.as_str())))).count() as i64;
+            if hits == 0 {
+                return None;
+            }
+            let exact = if key(n) == qk { 100 } else { 0 };
+            // Más palabras en común, primero; a igualdad, el nombre más corto (menos extras).
+            Some((exact + hits * 10 - (w.len() as i64 - hits).max(0), n))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())));
+    scored.into_iter().take(limit).map(|(_, n)| n).collect()
+}
+
+/// Busca portadas en libretro-thumbnails para una consola, ordenadas por parecido con `query`.
+pub async fn candidates(data_dir: &Path, system: &str, query: &str) -> Result<Vec<Candidate>, String> {
+    let sys = systems::by_id(system).ok_or("Consola desconocida.")?;
+    let client = client()?;
+    let (names, _) = index(&client, data_dir, sys).await?;
+    // En GitHub algunas portadas son enlaces simbólicos (el archivo trae solo el nombre de la imagen real):
+    // para la vista previa se resuelven en paralelo y se quitan las que terminan en la misma imagen.
+    let tasks: Vec<_> = rank(query, &names, 36)
+        .into_iter()
+        .map(|n| {
+            let (client, n) = (client.clone(), n.clone());
+            let url = image_url(Source::GitHub, sys, &n);
+            let dir_url = url.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+            tauri::async_runtime::spawn(async move {
+                let resp = client.get(&url).send().await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let is_link = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).map(|t| t.starts_with("text/")).unwrap_or(false);
+                if !is_link {
+                    return Some(Candidate { name: n, url });
+                }
+                let target = resp.text().await.ok()?.trim().to_string();
+                if target.is_empty() || target.contains('\n') || target.len() > 300 {
+                    return None;
+                }
+                Some(Candidate { name: n, url: format!("{dir_url}/{}", urlencoding::encode(&target)) })
+            })
+        })
+        .collect();
+    let mut out: Vec<Candidate> = vec![];
+    for t in tasks {
+        if let Ok(Some(c)) = t.await {
+            if !out.iter().any(|o| o.url == c.url) {
+                out.push(c);
+            }
+        }
+    }
+    if out.is_empty() && names.is_empty() {
+        return Err("No se pudo obtener la lista de portadas. Revisa tu conexión.".into());
+    }
+    Ok(out)
+}
+
+/// Descarga una portada concreta de libretro-thumbnails.
+pub async fn download_one(system: &str, name: &str) -> Result<Vec<u8>, String> {
+    let sys = systems::by_id(system).ok_or("Consola desconocida.")?;
+    let client = client()?;
+    for source in [Source::GitHub, Source::Libretro] {
+        if let Some(b) = fetch_image(&client, source, sys, name).await {
+            return Ok(b);
+        }
+    }
+    Err("No se pudo descargar esa portada. Revisa tu conexión.".into())
+}
+
 /// Artículo de Wikipedia de cada consola; su imagen principal es una foto del aparato.
 const CONSOLE_ARTICLES: &[(&str, &str)] = &[
     ("nes", "Nintendo_Entertainment_System"),
@@ -572,6 +669,16 @@ mod tests {
         // Una foto sin fondo liso tampoco.
         let busy = image::RgbaImage::from_fn(30, 30, |x, y| image::Rgba([(x * 8) as u8, (y * 8) as u8, 90, 255]));
         assert!(remove_background(&busy).is_none());
+    }
+
+    #[test]
+    fn ranks_candidates() {
+        let names: Vec<String> = ["Parasite Eve II (USA) (Disc 1)", "Parasite Eve (USA) (Disc 1)", "Parasite Eve (Japan) (Disc 1)", "Eve Online", "Final Fantasy VII (USA) (Disc 1)"]
+            .iter().map(|s| s.to_string()).collect();
+        let r = rank("Parasite Eve", &names, 10);
+        assert_eq!(r[0], "Parasite Eve (USA) (Disc 1)");
+        assert!(!r.iter().any(|n| n.starts_with("Final")));
+        assert!(rank("", &names, 10).is_empty());
     }
 
     #[test]

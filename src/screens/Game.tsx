@@ -6,6 +6,7 @@ import { useApp } from "../state";
 import { Cover, coverRatio, fitHeight, gameColors } from "../components/Cover";
 import { IconFlip, IconHeart, IconPlay, IconX } from "../components/Icons";
 import { GameMetaBlock, useMetaDownload } from "../components/Meta";
+import { CoverPicker } from "../components/CoverPicker";
 
 function fmtSize(b: number): string {
   if (b > 1024 ** 3) return `${(b / 1024 ** 3).toFixed(1)} GB`;
@@ -16,6 +17,7 @@ function fmtSize(b: number): string {
 export function GameScreen() {
   const app = useApp();
   const metaDl = useMetaDownload();
+  const [picker, setPicker] = useState(false);
   const g = app.current;
   const [flipped, setFlipped] = useState(false);
   const [showBack, setShowBack] = useState(false);
@@ -117,6 +119,7 @@ export function GameScreen() {
         <button className="btn" onClick={() => setFlipped(!flipped)}><IconFlip size={18} />{flipped ? "Ver portada" : "Girar la caja"}</button>
         <div className="row img-actions">
           <button className="chip" onClick={() => pick(flipped ? "back" : "front")}>{flipped ? "Elegir contraportada" : "Elegir portada"}</button>
+          {!flipped && <button className="chip" onClick={() => setPicker(true)}>Buscar en internet</button>}
           {(flipped ? g.back : g.cover) && (
             <button className="chip" onClick={() => setImage(flipped ? "back" : "front", null)}>Quitar</button>
           )}
@@ -146,6 +149,8 @@ export function GameScreen() {
         </div>
         <p className="path muted" title={g.path}>{g.path}</p>
       </div>
+
+      {picker && <CoverPicker game={g} onClose={() => setPicker(false)} />}
 
       {optsOpen && (
         <aside className="pill side-panel" data-modal>

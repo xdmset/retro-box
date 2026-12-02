@@ -116,6 +116,17 @@ pub fn set_manual_image(game: &Game, data_dir: &Path, kind: &str, src: Option<&s
     Ok(())
 }
 
+/// Guarda bytes de imagen (PNG) como portada elegida a mano.
+pub fn set_manual_bytes(game: &Game, data_dir: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
+    let dir = cache_dir(data_dir, &game.system);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = manual_name(game, kind);
+    for ext in IMG_EXTS {
+        let _ = std::fs::remove_file(dir.join(format!("{name}.{ext}")));
+    }
+    std::fs::write(dir.join(format!("{name}.png")), bytes).map_err(|e| format!("No se pudo guardar la portada: {e}"))
+}
+
 /// Recorre las carpetas y devuelve los juegos encontrados. Conserva la fecha en que se agregó cada juego.
 pub fn scan(roots: &[String], previous: &[Game], data_dir: &Path, own_dir: Option<&str>, use_own: bool) -> Vec<Game> {
     let added: HashMap<&str, u64> = previous.iter().map(|g| (g.id.as_str(), g.added_at)).collect();

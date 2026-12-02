@@ -182,6 +182,44 @@ pub fn dolphin(exe_dir: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
+/// ¿PCSX2 ya tiene un control asignado al jugador 1?
+pub fn pcsx2_ready(home: &Path) -> bool {
+    std::fs::read_to_string(home.join("inis").join("PCSX2.ini"))
+        .map(|t| has_pad_binding(&t, "Pad1", &["SDL-", "XInput-", "DInput-"]))
+        .unwrap_or(false)
+}
+
+/// ¿Dolphin (Windows) ya tiene un mando en el jugador 1?
+pub fn dolphin_ready(exe_dir: Option<&Path>) -> bool {
+    dolphin_config_dir(exe_dir)
+        .and_then(|d| std::fs::read_to_string(d.join("GCPadNew.ini")).ok())
+        .map(|t| dolphin_ini(&t).is_none())
+        .unwrap_or(false)
+}
+
+/// Cómo recibe el control cada emulador, para la pantalla de Jugadores.
+#[derive(serde::Serialize)]
+pub struct EmuControl {
+    pub key: String,
+    pub name: String,
+    pub consoles: String,
+    /// "auto": lo detecta solo · "retrobox": Retro Box lo configura · "manual": se asigna en el emulador.
+    pub mode: &'static str,
+    /// Solo para "retrobox": si ya quedó configurado.
+    pub ready: Option<bool>,
+    pub found: bool,
+}
+
+pub fn mode_of(key: &str) -> &'static str {
+    match key {
+        "mesen" | "ppsspp" => "auto",
+        "retroarch_psx" => if cfg!(windows) { "auto" } else { "retrobox" },
+        "pcsx2" => "retrobox",
+        "dolphin" => if cfg!(windows) { "retrobox" } else { "manual" },
+        _ => "manual",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

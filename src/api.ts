@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { BiosStatus, EmuInfo, Game, GameOpts, Settings, Shot, Snapshot } from "./types";
+import type { BiosStatus, EmuControl, EmuInfo, Game, GameOpts, Settings, Shot, Snapshot } from "./types";
 
 /** Llamadas al backend de Rust. */
 export const api = {
@@ -20,6 +20,11 @@ export const api = {
   removeBios: (system: "ps1" | "ps2") => invoke<BiosStatus>("remove_bios", { system }),
   screenshots: () => invoke<Shot[]>("list_screenshots"),
   downloadMetadata: (force = false) => invoke<{ found: number; total: number }>("download_metadata", { force }),
+  coverCandidates: (id: string, query?: string) => invoke<{ name: string; url: string }[]>("cover_candidates", { id, query }),
+  setCoverFromLibretro: (id: string, name: string) => invoke<Game>("set_cover_from_libretro", { id, name }),
+  controlsStatus: () => invoke<EmuControl[]>("controls_status"),
+  configureControls: () => invoke<EmuControl[]>("configure_controls"),
+  openEmulator: (key: string) => invoke<void>("open_emulator", { key }),
   pads: () => invoke<{ id: number; name: string; guid: string }[]>("get_pads"),
   quit: () => invoke<void>("quit_app"),
 };
@@ -28,9 +33,17 @@ export function on<T>(event: string, cb: (payload: T) => void): Promise<Unlisten
   return listen<T>(event, (e) => cb(e.payload));
 }
 
+/** Versión de las imágenes que se reemplazaron en el mismo archivo (para que la ventana no use la copia vieja). */
+const bust: Record<string, number> = {};
+export function bustImage(path: string | null | undefined) {
+  if (path) bust[path] = Date.now();
+}
+
 /** Convierte una ruta local en una URL que la ventana puede mostrar. */
 export function fileUrl(path: string | null | undefined): string | null {
-  return path ? convertFileSrc(path) : null;
+  if (!path) return null;
+  const url = convertFileSrc(path);
+  return bust[path] ? `${url}?v=${bust[path]}` : url;
 }
 
 /** "11 h 20 min" */

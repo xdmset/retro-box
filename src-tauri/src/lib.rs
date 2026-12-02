@@ -344,6 +344,96 @@ async fn download_covers(app: AppHandle, state: State<'_, AppState>) -> Result<C
     Ok(CoverSummary { done: r.total, total: r.total, found: r.found, errors: r.errors })
 }
 
+/// Carpeta de datos de PCSX2 y carpeta del ejecutable (None si es Flatpak), según dónde se encontró.
+fn emu_dirs_of(res: &emulators::Resolved) -> (bool, Option<PathBuf>) {
+    let flatpak = res.prefix.first().map(|s| s == "run").unwrap_or(false);
+    (flatpak, if flatpak { None } else { res.cwd.clone() })
+}
+
+/// Estado del control en cada emulador (pantalla Jugadores y controles).
+#[tauri::command]
+fn controls_status(state: State<AppState>) -> Vec<controls::EmuControl> {
+    let d = state.data.lock().unwrap();
+    EMULATORS
+        .iter()
+        .map(|e| {
+            let cfg = d.settings.emulators.get(e.key).cloned().unwrap_or_default();
+            let res = emulators::resolve(e, &cfg, &state.emu_dirs);
+            let mode = controls::mode_of(e.key);
+            let ready = match (e.key, &res) {
+                ("pcsx2", Some(r)) => {
+                    let (fp, dir) = emu_dirs_of(r);
+                    Some(bios::pcsx2_home(dir.as_deref(), fp).map(|h| controls::pcsx2_ready(&h)).unwrap_or(false))
+                }
+                ("dolphin", Some(r)) if mode == "retrobox" => Some(controls::dolphin_ready(emu_dirs_of(r).1.as_deref())),
+                ("retroarch_psx", Some(r)) if mode == "retrobox" => Some(emu_dirs_of(r).1.map(|d| d.join("autoconfig").is_dir()).unwrap_or(true)),
+                _ => None,
+            };
+            controls::EmuControl { key: e.key.into(), name: e.name.into(), consoles: e.consoles.into(), mode, ready, found: res.is_some() }
+        })
+        .collect()
+}
+
+/// Configura ya el control en los emuladores que Retro Box sabe configurar (PCSX2 y Dolphin en Windows).
+#[tauri::command]
+fn configure_controls(state: State<AppState>) -> Result<Vec<controls::EmuControl>, String> {
+    {
+        let d = state.data.lock().unwrap();
+        for key in ["pcsx2", "dolphin"] {
+            let Some(def) = emulators::by_key(key) else { continue };
+            let cfg = d.settings.emulators.get(key).cloned().unwrap_or_default();
+            let Some(res) = emulators::resolve(def, &cfg, &state.emu_dirs) else { continue };
+            let (fp, dir) = emu_dirs_of(&res);
+            if key == "pcsx2" {
+                if let Some(h) = bios::pcsx2_home(dir.as_deref(), fp) {
+                    controls::pcsx2(&h)?;
+                }
+            } else {
+                controls::dolphin(dir.as_deref())?;
+            }
+        }
+    }
+    Ok(controls_status(state))
+}
+
+/// Abre un emulador sin juego, para asignar el control desde su propio menú.
+#[tauri::command]
+fn open_emulator(state: State<AppState>, key: String) -> Result<(), String> {
+    let def = emulators::by_key(&key).ok_or("Emulador desconocido.")?;
+    let cfg = state.data.lock().unwrap().settings.emulators.get(&key).cloned().unwrap_or_default();
+    let res = emulators::resolve(def, &cfg, &state.emu_dirs).ok_or_else(|| format!("No se encontró {}.", def.name))?;
+    let mut cmd = Command::new(&res.program);
+    cmd.args(&res.prefix);
+    if let Some(c) = &res.cwd {
+        cmd.current_dir(c);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir {}: {e}", def.name))
+}
+
+/// Portadas de libretro-thumbnails que se parecen a `query` (por defecto, el título del juego).
+#[tauri::command]
+async fn cover_candidates(state: State<'_, AppState>, id: String, query: Option<String>) -> Result<Vec<covers::Candidate>, String> {
+    let g = state.data.lock().unwrap().library.iter().find(|g| g.id == id).cloned().ok_or("No se encontró el juego.")?;
+    let q = query.filter(|q| !q.trim().is_empty()).unwrap_or_else(|| g.title.clone());
+    covers::candidates(&state.dir, &g.system, &q).await
+}
+
+/// Usa como portada la imagen elegida de libretro-thumbnails.
+#[tauri::command]
+async fn set_cover_from_libretro(state: State<'_, AppState>, id: String, name: String) -> Result<Game, String> {
+    let g = state.data.lock().unwrap().library.iter().find(|g| g.id == id).cloned().ok_or("No se encontró el juego.")?;
+    let bytes = covers::download_one(&g.system, &name).await?;
+    let mut d = state.data.lock().unwrap();
+    let own = d.settings.own_covers_dir.clone();
+    let use_own = d.settings.covers.own;
+    let game = d.library.iter_mut().find(|x| x.id == id).ok_or("No se encontró el juego.")?;
+    library::set_manual_bytes(game, &state.dir, "front", &bytes)?;
+    library::attach_covers(game, &state.dir, own.as_deref(), use_own);
+    let updated = game.clone();
+    state.save(&d)?;
+    Ok(updated)
+}
+
 #[derive(Clone, Serialize)]
 struct MetaProgress {
     stage: String,
@@ -571,6 +661,11 @@ pub fn run() {
             import_bios,
             install_flatpak,
             download_metadata,
+            cover_candidates,
+            controls_status,
+            configure_controls,
+            open_emulator,
+            set_cover_from_libretro,
             remove_bios,
             is_playing,
             get_pads,

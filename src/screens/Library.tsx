@@ -5,8 +5,9 @@ import { useApp } from "../state";
 import { Cover, fitHeight, HeroCover } from "../components/Cover";
 import { IconFolder, IconGrid, IconHeart, IconLeft, IconList, IconRight, IconSearch } from "../components/Icons";
 import type { Game } from "../types";
+import { genresEs } from "../components/Meta";
 
-type Sort = "az" | "rec" | "mas" | "new";
+type Sort = "az" | "rec" | "mas" | "new" | "rel";
 
 export function AddFolderButton({ label = "Agregar carpeta de juegos", primary = true }: { label?: string; primary?: boolean }) {
   const app = useApp();
@@ -36,6 +37,12 @@ export function Library() {
   const [sort, setSort] = useState<Sort>("az");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [favOnly, setFavOnly] = useState(false);
+  const [genre, setGenre] = useState<string | null>(null);
+  const [decade, setDecade] = useState<number | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const meta = snap.data.meta ?? {};
+  const year = (g: Game) => parseInt(meta[g.id]?.release?.slice(0, 4) ?? "", 10) || 0;
+  const genresOf = (g: Game) => (meta[g.id]?.genres ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   const [collapsed, setCollapsed] = useState(false);
   const chipsRef = useRef<HTMLDivElement>(null);
 
@@ -51,15 +58,34 @@ export function Library() {
     return snap.systems.filter((s) => count.has(s.id)).map((s) => ({ ...s, count: count.get(s.id)! }));
   }, [games, snap.systems]);
 
+  // Géneros y décadas presentes en tu biblioteca (de los metadatos), con cuántos juegos tiene cada uno.
+  const facets = useMemo(() => {
+    const gen = new Map<string, number>();
+    const dec = new Map<number, number>();
+    games.forEach((g) => {
+      genresOf(g).forEach((x) => gen.set(x, (gen.get(x) ?? 0) + 1));
+      const y = year(g);
+      if (y) dec.set(Math.floor(y / 10) * 10, (dec.get(Math.floor(y / 10) * 10) ?? 0) + 1);
+    });
+    return {
+      genres: [...gen.entries()].sort((a, b) => b[1] - a[1]),
+      decades: [...dec.entries()].sort((a, b) => a[0] - b[0]),
+    };
+  }, [games, meta]);
+  const activeFilters = (genre ? 1 : 0) + (decade ? 1 : 0);
+
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
-    let l = games.filter((g) => (!app.sysFilter || g.system === app.sysFilter) && (!favOnly || app.isFav(g.id)) && (!ql || g.title.toLowerCase().includes(ql) || (app.sys(g.system)?.label.toLowerCase().includes(ql) ?? false)));
+    let l = games.filter((g) => (!app.sysFilter || g.system === app.sysFilter) && (!favOnly || app.isFav(g.id)) && (!ql || g.title.toLowerCase().includes(ql) || (app.sys(g.system)?.label.toLowerCase().includes(ql) ?? false))
+      && (!genre || genresOf(g).includes(genre)) && (!decade || Math.floor(year(g) / 10) * 10 === decade));
     if (sort === "az") l = [...l].sort((a, b) => a.title.localeCompare(b.title, "es"));
     if (sort === "rec") l = [...l].sort((a, b) => last(b) - last(a));
     if (sort === "mas") l = [...l].sort((a, b) => secs(b) - secs(a));
     if (sort === "new") l = [...l].sort((a, b) => b.added_at - a.added_at);
+    // Por fecha de salida, de la más antigua a la más nueva; los que no tienen fecha van al final.
+    if (sort === "rel") l = [...l].sort((a, b) => (meta[a.id]?.release || "9999").localeCompare(meta[b.id]?.release || "9999"));
     return l;
-  }, [games, q, sort, favOnly, app.sysFilter, snap.data.favorites, stats]);
+  }, [games, q, sort, favOnly, app.sysFilter, snap.data.favorites, stats, genre, decade, meta]);
 
   if (!snap.data.settings.rom_dirs.length) {
     return (
@@ -85,7 +111,7 @@ export function Library() {
   }
 
   const hero = recents[0];
-  const sortOpts: [Sort, string][] = [["az", "A–Z"], ["rec", "Recientes"], ["mas", "Más jugado"], ["new", "Nuevos"]];
+  const sortOpts: [Sort, string][] = [["az", "A–Z"], ["rec", "Recientes"], ["mas", "Más jugado"], ["new", "Nuevos"], ["rel", "Salida"]];
 
   return (
     <div className="library">
@@ -118,6 +144,9 @@ export function Library() {
         <h2>Biblioteca completa</h2>
         <span className="muted">{list.length} juegos</span>
         <button className={`chip${favOnly ? " on" : ""}`} onClick={() => setFavOnly(!favOnly)}><IconHeart size={14} filled />Favoritos</button>
+        <button className={`chip${filtersOpen || activeFilters ? " on" : ""}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+          Filtros{activeFilters ? <small>{activeFilters}</small> : null}
+        </button>
         <label className="pill search">
           <IconSearch size={16} />
           <span className="sr">Buscar juego</span>
@@ -131,6 +160,36 @@ export function Library() {
           <button className={`chip${view === "list" ? " on" : ""}`} aria-label="Vista de lista" onClick={() => setView("list")}><IconList size={16} /></button>
         </div>
       </div>
+
+      {filtersOpen && (
+        <div className="pill filters">
+          {!facets.genres.length && !facets.decades.length ? (
+            <p className="muted small">Para filtrar por género y fecha de salida, primero descarga los metadatos en Ajustes → Metadatos.</p>
+          ) : (
+            <>
+              <div className="filter-group">
+                <span className="muted small">Género</span>
+                <div className="filter-chips">
+                  <button className={`chip${!genre ? " on" : ""}`} onClick={() => setGenre(null)}>Todos</button>
+                  {facets.genres.map(([g, n]) => (
+                    <button key={g} className={`chip${genre === g ? " on" : ""}`} onClick={() => setGenre(genre === g ? null : g)}>{genresEs(g)} <small>{n}</small></button>
+                  ))}
+                </div>
+              </div>
+              <div className="filter-group">
+                <span className="muted small">Salida</span>
+                <div className="filter-chips">
+                  <button className={`chip${!decade ? " on" : ""}`} onClick={() => setDecade(null)}>Todas</button>
+                  {facets.decades.map(([d, n]) => (
+                    <button key={d} className={`chip${decade === d ? " on" : ""}`} onClick={() => setDecade(decade === d ? null : d)}>Años {String(d).slice(2)} <small>{n}</small></button>
+                  ))}
+                </div>
+              </div>
+              {activeFilters > 0 && <button className="chip" onClick={() => { setGenre(null); setDecade(null); }}>Quitar filtros</button>}
+            </>
+          )}
+        </div>
+      )}
 
       <div className="pill sysrow">
         <button className="arr" aria-label="Ver consolas anteriores" onClick={() => chipsRef.current?.scrollBy({ left: -280, behavior: "smooth" })}><IconLeft size={16} /></button>
