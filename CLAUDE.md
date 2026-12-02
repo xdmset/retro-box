@@ -49,7 +49,7 @@ Frontend (`src/`):
 - Retícula de 7 columnas aprox., cajas sin recuadro, alineadas abajo. Filtro por consola en fila con flechas (sin puntos de color).
 - "Recientes" se oculta al hacer scroll en la retícula.
 - Diario estilo Cemu: tarjeta grande + cajas de igual altura, etiquetas de tiempo arriba, fondo con la portada del juego enfocado.
-- Nada de logotipos de marcas en ilustraciones propias.
+- Nada de logotipos de marcas en ilustraciones propias. Excepción pedida: la clasificación usa las insignias oficiales de la ESRB (`src/assets/esrb/`, versión 2013, dominio público en Wikimedia Commons), igual que en las portadas.
 - Solo emuladores de código abierto (DuckStation descartado por su licencia).
 
 ## Pendiente / ideas

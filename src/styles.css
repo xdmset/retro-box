@@ -356,8 +356,8 @@ p code, .small code { display: inline; padding: 1px 6px; border-radius: 5px; whi
 .meta-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; font-size: 12px; }
 .meta-facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .meta-facts b { font-size: 14px; }
-.esrb { display: inline-flex; align-items: center; gap: 10px; padding: 4px 12px 4px 4px; border-radius: 8px; background: var(--s2); }
-.esrb b { display: grid; place-items: center; min-width: 34px; height: 38px; padding: 0 4px; border: 2px solid var(--tx); border-radius: 4px; background: var(--bg); font-family: "Chakra Petch", sans-serif; font-size: 18px; line-height: 1; }
+.esrb { display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px 5px 5px; border-radius: 8px; background: var(--s2); }
+.esrb img { height: 46px; width: auto; display: block; border-radius: 2px; }
 .esrb span { font-size: 12px; font-weight: 600; max-width: 120px; }
 .meta-overview { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .meta-overview p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--mt); white-space: pre-line; }

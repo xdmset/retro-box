@@ -2,17 +2,26 @@ import { useEffect, useState } from "react";
 import { api, on } from "../api";
 import { useApp } from "../state";
 import type { GameMeta } from "../types";
+// Insignias oficiales de la ESRB (dominio público, Wikimedia Commons, versión 2013).
+import esrbEC from "../assets/esrb/EC.svg";
+import esrbE from "../assets/esrb/E.svg";
+import esrbE10 from "../assets/esrb/E10.svg";
+import esrbT from "../assets/esrb/T.svg";
+import esrbM from "../assets/esrb/M.svg";
+import esrbAO from "../assets/esrb/AO.svg";
+import esrbRP from "../assets/esrb/RP.svg";
 
 // Metadatos de LaunchBox Games DB: descripción, clasificación ESRB, fecha de salida, género…
 
+/** Código ESRB → [insignia, descripción en español]. */
 const ESRB: Record<string, [string, string]> = {
-  EC: ["EC", "Primera infancia"],
-  E: ["E", "Para todos"],
-  "E10+": ["E10+", "Mayores de 10 años"],
-  T: ["T", "Adolescentes (13+)"],
-  M: ["M", "Maduro (17+)"],
-  AO: ["AO", "Solo adultos (18+)"],
-  RP: ["RP", "Clasificación pendiente"],
+  EC: [esrbEC, "Primera infancia"],
+  E: [esrbE, "Para todos"],
+  "E10+": [esrbE10, "Mayores de 10 años"],
+  T: [esrbT, "Adolescentes (13+)"],
+  M: [esrbM, "Maduro (17+)"],
+  AO: [esrbAO, "Solo adultos (18+)"],
+  RP: [esrbRP, "Clasificación pendiente"],
 };
 
 const GENRES: Record<string, string> = {
@@ -25,9 +34,10 @@ const GENRES: Record<string, string> = {
   Fishing: "Pesca", Rhythm: "Ritmo", "Interactive Movie": "Película interactiva", Survival: "Supervivencia", Open: "Mundo abierto",
 };
 
+/** [insignia, descripción] de la clasificación; `null` si no tiene o es un código desconocido. */
 export function esrbOf(m: GameMeta): [string, string] | null {
   const code = m.esrb.split(" - ")[0]?.trim();
-  return code ? ESRB[code] ?? [code, m.esrb] : null;
+  return code ? ESRB[code] ?? null : null;
 }
 
 export function fmtRelease(r: string): string {
@@ -60,7 +70,7 @@ export function GameMetaBlock({ meta, onDownload, busy }: { meta: GameMeta | und
       <div className="meta-facts">
         {esrb && (
           <span className="esrb" title={`ESRB: ${meta.esrb}`}>
-            <b>{esrb[0]}</b>
+            <img src={esrb[0]} alt={`ESRB ${meta.esrb}`} draggable={false} />
             <span>{esrb[1]}</span>
           </span>
         )}
