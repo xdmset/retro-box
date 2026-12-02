@@ -57,6 +57,22 @@ export interface Data {
   favorites: string[];
   profile: Profile;
   game_opts: Record<string, GameOpts>;
+  /** Metadatos de LaunchBox Games DB por id de juego. */
+  meta: Record<string, GameMeta>;
+}
+
+export interface GameMeta {
+  name: string;
+  overview: string;
+  /** "M - Mature", "T - Teen"… vacío si no tiene. */
+  esrb: string;
+  /** "1998-03-29" o solo "1998". */
+  release: string;
+  genres: string;
+  developer: string;
+  publisher: string;
+  players: number | null;
+  rating: number | null;
 }
 
 export interface SystemDef {

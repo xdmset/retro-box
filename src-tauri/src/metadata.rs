@@ -1,0 +1,353 @@
+//! Metadatos de los juegos (descripción, clasificación ESRB, fecha de salida, género…) desde la base
+//! pública de LaunchBox Games DB. Se descarga una vez su archivo `Metadata.zip` (~110 MB), se extrae
+//! solo lo de las consolas que maneja Retro Box a `<datos>/metadatos/indice.json` (~25 MB) y luego
+//! todo funciona sin internet.
+
+use crate::store::Game;
+use crate::systems;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const URL: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
+/// Pasado este tiempo, "Descargar metadatos" vuelve a bajar la base para traer juegos nuevos.
+const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// Consola de Retro Box → nombre de plataforma en LaunchBox.
+const PLATFORMS: &[(&str, &str)] = &[
+    ("nes", "Nintendo Entertainment System"),
+    ("snes", "Super Nintendo Entertainment System"),
+    ("n64", "Nintendo 64"),
+    ("gc", "Nintendo GameCube"),
+    ("wii", "Nintendo Wii"),
+    ("gb", "Nintendo Game Boy"),
+    ("gbc", "Nintendo Game Boy Color"),
+    ("gba", "Nintendo Game Boy Advance"),
+    ("nds", "Nintendo DS"),
+    ("md", "Sega Genesis"),
+    ("ps1", "Sony Playstation"),
+    ("ps2", "Sony Playstation 2"),
+    ("psp", "Sony PSP"),
+];
+
+/// Lo que se muestra en la ficha del juego.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct GameMeta {
+    /// Nombre oficial en la base (sirve para confirmar que coincidió el juego correcto).
+    pub name: String,
+    #[serde(default)]
+    pub overview: String,
+    /// Clasificación ESRB tal cual viene, p. ej. "M - Mature". Vacío si no tiene.
+    #[serde(default)]
+    pub esrb: String,
+    /// "1998-03-29" o solo "1998" si únicamente se conoce el año.
+    #[serde(default)]
+    pub release: String,
+    #[serde(default)]
+    pub genres: String,
+    #[serde(default)]
+    pub developer: String,
+    #[serde(default)]
+    pub publisher: String,
+    #[serde(default)]
+    pub players: Option<u32>,
+    /// Calificación de la comunidad de 0 a 5.
+    #[serde(default)]
+    pub rating: Option<f32>,
+}
+
+/// Índice guardado: por consola, la lista de juegos y los nombres alternos de cada uno.
+#[derive(Default, Serialize, Deserialize)]
+struct Index {
+    games: HashMap<String, Vec<GameMeta>>,
+    /// Nombre normalizado → posición en `games[consola]`.
+    #[serde(default)]
+    alt: HashMap<String, HashMap<String, usize>>,
+}
+
+pub fn dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("metadatos")
+}
+
+fn index_path(data_dir: &Path) -> PathBuf {
+    dir(data_dir).join("indice.json")
+}
+
+pub fn has_index(data_dir: &Path) -> bool {
+    index_path(data_dir).is_file()
+}
+
+/// ¿Hay que (re)descargar la base?
+pub fn needs_download(data_dir: &Path) -> bool {
+    std::fs::metadata(index_path(data_dir))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .map(|age| age > MAX_AGE)
+        .unwrap_or(true)
+}
+
+/// Clave para comparar títulos: minúsculas, sin acentos ni signos, "The" final al principio, "&" = "and".
+pub fn key(title: &str) -> String {
+    let t = systems::clean_title(title).to_lowercase().replace('&', " and ");
+    // "Legend of Dragoon, The" → "Legend of Dragoon" (el "the" inicial también se quita más abajo).
+    let t = t.replacen(", the", "", 1);
+    let t: String = t
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    t.strip_prefix("the").filter(|r| !r.is_empty()).map(str::to_string).unwrap_or(t)
+}
+
+/// Descarga la base de LaunchBox y arma el índice. `progress(etapa, hecho, total)`.
+pub async fn download(data_dir: &Path, progress: impl Fn(&str, u64, u64)) -> Result<(), String> {
+    let d = dir(data_dir);
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let zip_path = d.join("Metadata.zip");
+    let client = crate::covers::client()?;
+    let mut resp = client.get(URL).timeout(Duration::from_secs(1800)).send().await.map_err(|e| format!("No se pudo conectar con LaunchBox: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("LaunchBox respondió {}", resp.status()));
+    }
+    let total = resp.content_length().unwrap_or(0);
+    let mut file = std::fs::File::create(&zip_path).map_err(|e| e.to_string())?;
+    let mut got = 0u64;
+    let mut last = 0u64;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Se cortó la descarga: {e}"))? {
+        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        got += chunk.len() as u64;
+        if got - last > 512 * 1024 {
+            progress("descarga", got, total);
+            last = got;
+        }
+    }
+    drop(file);
+    progress("procesando", 0, 0);
+    let dir2 = d.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || build_index(&dir2.join("Metadata.zip"), &dir2.join("indice.json")))
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&zip_path);
+    result
+}
+
+/// Lee Metadata.xml dentro del zip sin cargarlo entero y guarda solo nuestras consolas.
+fn build_index(zip_path: &Path, out: &Path) -> Result<(), String> {
+    use quick_xml::events::Event;
+    let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(f).map_err(|e| format!("El archivo descargado está dañado: {e}"))?;
+    let xml = zip.by_name("Metadata.xml").map_err(|_| "El archivo de LaunchBox no trae Metadata.xml".to_string())?;
+    let mut reader = quick_xml::Reader::from_reader(BufReader::with_capacity(1 << 20, xml));
+    // Sin recortar cada trozo: los espacios junto a "&amp;" llegan en trozos separados. Se recorta el valor completo.
+    reader.config_mut().trim_text(false);
+
+    let by_name: HashMap<&str, &str> = PLATFORMS.iter().map(|(id, p)| (*p, *id)).collect();
+    let mut index = Index::default();
+    // Posición de cada juego por su DatabaseID, para los nombres alternos que vienen al final.
+    let mut by_db: HashMap<String, (String, usize)> = HashMap::new();
+
+    let mut buf = Vec::new();
+    let mut path: Vec<String> = Vec::new();
+    let mut fields: HashMap<String, String> = HashMap::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                path.push(e.name().as_ref().to_string());
+                if path.len() == 2 {
+                    fields.clear();
+                }
+            }
+            Ok(Event::Text(t)) if path.len() == 3 => {
+                // Las entidades (&amp;…) llegan aparte, como GeneralRef.
+                fields.entry(path[2].clone()).or_default().push_str(&t.xml10_content());
+            }
+            Ok(Event::GeneralRef(r)) if path.len() == 3 => {
+                // Entidades como &amp; vienen aparte del texto.
+                let name = r.borrow().into_inner().to_string();
+                let ch = match name.as_str() {
+                    "amp" => "&",
+                    "lt" => "<",
+                    "gt" => ">",
+                    "quot" => "\"",
+                    "apos" => "'",
+                    _ => "",
+                };
+                let ch = if ch.is_empty() {
+                    r.resolve_char_ref().ok().flatten().map(|c| c.to_string()).unwrap_or_default()
+                } else {
+                    ch.to_string()
+                };
+                fields.entry(path[2].clone()).or_default().push_str(&ch);
+            }
+            Ok(Event::End(_)) => {
+                if path.len() == 2 {
+                    match path[1].as_str() {
+                        "Game" => {
+                            if let Some(sys) = fields.get("Platform").and_then(|p| by_name.get(p.trim())) {
+                                let g = |k: &str| fields.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
+                                let esrb = g("ESRB");
+                                let meta = GameMeta {
+                                    name: g("Name"),
+                                    overview: g("Overview"),
+                                    esrb: if esrb == "Not Rated" { String::new() } else { esrb },
+                                    release: fields.get("ReleaseDate").map(|d| d.trim().chars().take(10).collect()).unwrap_or_else(|| g("ReleaseYear")),
+                                    genres: g("Genres").replace(';', ","),
+                                    developer: g("Developer"),
+                                    publisher: g("Publisher"),
+                                    players: g("MaxPlayers").parse().ok(),
+                                    rating: g("CommunityRating").parse::<f32>().ok().map(|r| (r * 10.0).round() / 10.0),
+                                };
+                                let list = index.games.entry(sys.to_string()).or_default();
+                                let pos = list.len();
+                                index.alt.entry(sys.to_string()).or_default().entry(key(&meta.name)).or_insert(pos);
+                                by_db.insert(g("DatabaseID"), (sys.to_string(), pos));
+                                list.push(meta);
+                            }
+                        }
+                        "GameAlternateName" => {
+                            if let (Some(alt), Some(id)) = (fields.get("AlternateName"), fields.get("DatabaseID")) {
+                                if let Some((sys, pos)) = by_db.get(id.trim()) {
+                                    index.alt.entry(sys.clone()).or_default().entry(key(alt)).or_insert(*pos);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                path.pop();
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(format!("No se pudo leer la base de LaunchBox: {e}")),
+            _ => {}
+        }
+        buf.clear();
+    }
+    if index.games.is_empty() {
+        return Err("La base de LaunchBox no trajo juegos de tus consolas.".into());
+    }
+    let tmp = out.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(&index).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, out).map_err(|e| e.to_string())
+}
+
+/// Busca los metadatos de cada juego. Devuelve id del juego → metadatos (solo los que coincidieron).
+pub fn match_games(data_dir: &Path, games: &[Game]) -> Result<HashMap<String, GameMeta>, String> {
+    let text = std::fs::read(index_path(data_dir)).map_err(|_| "Primero descarga los metadatos.".to_string())?;
+    let index: Index = serde_json::from_slice(&text).map_err(|e| format!("El índice de metadatos está dañado: {e}"))?;
+    let mut out = HashMap::new();
+    for g in games {
+        let (Some(list), Some(alt)) = (index.games.get(&g.system), index.alt.get(&g.system)) else { continue };
+        if let Some(m) = find(&g.title, list, alt) {
+            out.insert(g.id.clone(), m.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn find<'a>(title: &str, list: &'a [GameMeta], alt: &HashMap<String, usize>) -> Option<&'a GameMeta> {
+    let k = key(title);
+    if k.is_empty() {
+        return None;
+    }
+    if let Some(&i) = alt.get(&k) {
+        return list.get(i);
+    }
+    // Sin subtítulo ("Zelda: Ocarina of Time" ↔ "Zelda - Ocarina of Time" ya coinciden por la clave;
+    // aquí se prueba quitar lo que va después de " - " o ":" en el nombre del archivo).
+    for sep in [" - ", ": "] {
+        if let Some((head, _)) = title.split_once(sep) {
+            let hk = key(head);
+            if hk.len() >= 4 {
+                if let Some(&i) = alt.get(&hk) {
+                    return list.get(i);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys() {
+        assert_eq!(key("Legend of Dragoon, The"), key("The Legend of Dragoon"));
+        assert_eq!(key("Pokémon Edición Esmeralda"), "pokemonedicionesmeralda");
+        assert_eq!(key("Ratchet & Clank"), key("Ratchet and Clank"));
+        assert_eq!(key("The Legend of Zelda: Ocarina of Time"), key("Legend of Zelda - Ocarina of Time, The"));
+        assert_eq!(key("Parasite Eve (USA) (Disc 1)"), "parasiteeve");
+    }
+
+    #[test]
+    fn index_from_xml() {
+        let xml = r#"<?xml version="1.0" standalone="yes"?>
+<LaunchBox>
+  <Game>
+    <Name>Parasite Eve</Name>
+    <ReleaseDate>1998-03-29T00:00:00</ReleaseDate>
+    <Overview>Aya Brea &amp; la ópera.</Overview>
+    <DatabaseID>590</DatabaseID>
+    <Platform>Sony Playstation</Platform>
+    <ESRB>M - Mature</ESRB>
+    <Genres>Horror; Role-Playing</Genres>
+    <MaxPlayers>1</MaxPlayers>
+    <CommunityRating>4.32554945054945</CommunityRating>
+  </Game>
+  <Game>
+    <Name>Halo</Name>
+    <DatabaseID>1</DatabaseID>
+    <Platform>Microsoft Xbox</Platform>
+  </Game>
+  <Game>
+    <Name>Pokemon Emerald Version</Name>
+    <ReleaseYear>2004</ReleaseYear>
+    <DatabaseID>77</DatabaseID>
+    <Platform>Nintendo Game Boy Advance</Platform>
+    <ESRB>Not Rated</ESRB>
+  </Game>
+  <GameAlternateName>
+    <AlternateName>Pokémon Edición Esmeralda</AlternateName>
+    <DatabaseID>77</DatabaseID>
+  </GameAlternateName>
+</LaunchBox>"#;
+        let tmp = std::env::temp_dir().join(format!("retrobox-meta-{}", std::process::id()));
+        std::fs::create_dir_all(dir(&tmp)).unwrap();
+        let zip_path = tmp.join("m.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+            z.start_file("Metadata.xml", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(xml.as_bytes()).unwrap();
+            z.finish().unwrap();
+        }
+        build_index(&zip_path, &index_path(&tmp)).unwrap();
+        let game = |id: &str, title: &str, system: &str| Game {
+            id: id.into(), title: title.into(), stem: title.into(), system: system.into(), path: String::new(), size: 0,
+            region: None, added_at: 0, cover: None, back: None, discs: vec![],
+        };
+        let found = match_games(&tmp, &[game("a", "Parasite Eve", "ps1"), game("b", "Pokémon Edición Esmeralda", "gba"), game("c", "Halo", "ps2")]).unwrap();
+        let pe = &found["a"];
+        assert_eq!(pe.overview, "Aya Brea & la ópera.");
+        assert_eq!(pe.release, "1998-03-29");
+        assert_eq!(pe.esrb, "M - Mature");
+        assert_eq!(pe.genres, "Horror, Role-Playing");
+        assert_eq!(pe.rating, Some(4.3));
+        assert_eq!(found["b"].name, "Pokemon Emerald Version");
+        assert_eq!(found["b"].release, "2004");
+        assert_eq!(found["b"].esrb, "");
+        assert!(!found.contains_key("c"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

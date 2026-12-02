@@ -64,7 +64,8 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Retro Box ${{ github.ref_name }}"
           releaseDraft: true
-          args: ${{ matrix.args }}
+          # Sin la llave privada en los secretos del repo, compila igual pero sin archivos de actualización.
+          args: ${{ matrix.args }} ${{ secrets.TAURI_SIGNING_PRIVATE_KEY == '' && '--config src-tauri/tauri.sin-actualizaciones.conf.json' || '' }}
 
       - name: Guardar instaladores (ejecución manual)
         if: github.ref_type != 'tag'

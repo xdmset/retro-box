@@ -19,6 +19,7 @@ export const api = {
   importBios: (paths: string[]) => invoke<{ messages: string[]; errors: string[]; status: BiosStatus }>("import_bios", { paths }),
   removeBios: (system: "ps1" | "ps2") => invoke<BiosStatus>("remove_bios", { system }),
   screenshots: () => invoke<Shot[]>("list_screenshots"),
+  downloadMetadata: (force = false) => invoke<{ found: number; total: number }>("download_metadata", { force }),
   pads: () => invoke<{ id: number; name: string; guid: string }[]>("get_pads"),
   quit: () => invoke<void>("quit_app"),
 };

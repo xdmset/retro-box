@@ -1,10 +1,12 @@
 //! Retro Box: comandos que usa la interfaz.
 
 mod bios;
+mod controls;
 mod covers;
 mod emulators;
 mod gamepad;
 mod library;
+mod metadata;
 mod store;
 mod systems;
 
@@ -105,8 +107,18 @@ async fn scan_library(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<
     let games = tauri::async_runtime::spawn_blocking(move || library::scan(&roots, &prev, &dir, own.as_deref(), use_own))
         .await
         .map_err(|e| e.to_string())?;
+    // Si la base de metadatos ya está descargada, los juegos nuevos toman los suyos sin pedirlo.
+    let meta = if !metadata::has_index(&state.dir) {
+        None
+    } else {
+        let (dir, g) = (state.dir.clone(), games.clone());
+        tauri::async_runtime::spawn_blocking(move || metadata::match_games(&dir, &g).ok()).await.ok().flatten()
+    };
     let mut d = state.data.lock().unwrap();
     d.library = games.clone();
+    if let Some(m) = meta {
+        d.meta = m.into_iter().collect();
+    }
     allow_dirs(&app, &d.settings, &state.dir);
     state.save(&d)?;
     Ok(games)
@@ -223,19 +235,26 @@ fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<Str
         let flatpak = res.prefix.first().map(|s| s == "run").unwrap_or(false);
         let mut args = emulators::build_args(def, &cfg, &res, &rom, sys.ares_system, opts.fullscreen, &opts.extra_args);
         // BIOS: RetroArch la toma de la carpeta de Retro Box; a PCSX2 se le copia a su carpeta.
+        let exe_dir = if flatpak { None } else { res.cwd.as_deref() };
+        let has_pad = !state.pads.lock().unwrap().is_empty();
         if def.key == "retroarch_psx" {
-            if bios::has_ps1(&state.dir) {
-                let cfg_file = bios::retroarch_append_cfg(&state.dir)?;
-                args.insert(res.prefix.len(), format!("--appendconfig={}", cfg_file.display()));
-            } else if !bios::retroarch_has_ps1(res.cwd.as_deref()) {
+            if !bios::has_ps1(&state.dir) && !bios::retroarch_has_ps1(res.cwd.as_deref()) {
                 return Err("Falta la BIOS de PS1. Agrégala en Ajustes → BIOS (ahí mismo hay una guía).".into());
+            }
+            if let Some(cfg_file) = bios::retroarch_append_cfg(&state.dir, exe_dir)? {
+                args.insert(res.prefix.len(), format!("--appendconfig={}", cfg_file.display()));
             }
         }
         if def.key == "pcsx2" {
-            let exe_dir = if flatpak { None } else { res.cwd.as_deref() };
             if let Some(home) = bios::pcsx2_home(exe_dir, flatpak) {
                 bios::prepare_pcsx2(&state.dir, &home)?;
+                if has_pad {
+                    controls::pcsx2(&home)?;
+                }
             }
+        }
+        if def.key == "dolphin" && has_pad {
+            controls::dolphin(exe_dir)?;
         }
         (res.program, args, res.cwd, def.name)
     };
@@ -323,6 +342,43 @@ async fn download_covers(app: AppHandle, state: State<'_, AppState>) -> Result<C
         state.save(&d)?;
     }
     Ok(CoverSummary { done: r.total, total: r.total, found: r.found, errors: r.errors })
+}
+
+#[derive(Clone, Serialize)]
+struct MetaProgress {
+    stage: String,
+    done: u64,
+    total: u64,
+}
+
+#[derive(Serialize)]
+struct MetaSummary {
+    found: usize,
+    total: usize,
+}
+
+/// Descarga la base de LaunchBox (si no está o tiene más de 30 días) y asigna descripción, ESRB, fecha… a cada juego.
+#[tauri::command]
+async fn download_metadata(app: AppHandle, state: State<'_, AppState>, force: Option<bool>) -> Result<MetaSummary, String> {
+    if force.unwrap_or(false) || metadata::needs_download(&state.dir) {
+        let app2 = app.clone();
+        metadata::download(&state.dir, move |stage, done, total| {
+            let _ = app2.emit("meta-progress", MetaProgress { stage: stage.into(), done, total });
+        })
+        .await?;
+    }
+    let _ = app.emit("meta-progress", MetaProgress { stage: "asignando".into(), done: 0, total: 0 });
+    let games = state.data.lock().unwrap().library.clone();
+    let dir = state.dir.clone();
+    let found = tauri::async_runtime::spawn_blocking(move || metadata::match_games(&dir, &games))
+        .await
+        .map_err(|e| e.to_string())??;
+    let mut d = state.data.lock().unwrap();
+    let total = d.library.len();
+    let n = found.len();
+    d.meta = found.into_iter().collect();
+    state.save(&d)?;
+    Ok(MetaSummary { found: n, total })
 }
 
 /// Instala un emulador con Flatpak (Linux), desde Flathub y solo para el usuario actual.
@@ -514,6 +570,7 @@ pub fn run() {
             download_console_images,
             import_bios,
             install_flatpak,
+            download_metadata,
             remove_bios,
             is_playing,
             get_pads,

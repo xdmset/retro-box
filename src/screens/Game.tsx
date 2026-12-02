@@ -5,6 +5,7 @@ import { api, fileUrl, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
 import { Cover, coverRatio, fitHeight, gameColors } from "../components/Cover";
 import { IconFlip, IconHeart, IconPlay, IconX } from "../components/Icons";
+import { GameMetaBlock, useMetaDownload } from "../components/Meta";
 
 function fmtSize(b: number): string {
   if (b > 1024 ** 3) return `${(b / 1024 ** 3).toFixed(1)} GB`;
@@ -14,6 +15,7 @@ function fmtSize(b: number): string {
 
 export function GameScreen() {
   const app = useApp();
+  const metaDl = useMetaDownload();
   const g = app.current;
   const [flipped, setFlipped] = useState(false);
   const [showBack, setShowBack] = useState(false);
@@ -135,6 +137,7 @@ export function GameScreen() {
           <button className="btn big" onClick={() => app.toggleFav(g.id)}><span style={{ color: "#FF5FA2", display: "inline-flex" }}><IconHeart size={18} filled={fav} /></span>{fav ? "En favoritos" : "Favorito"}</button>
           <button className="btn big" onClick={() => setOptsOpen(true)}>Opciones del juego</button>
         </div>
+        <GameMetaBlock meta={app.snap.data.meta?.[g.id]} onDownload={() => metaDl.run(false)} busy={metaDl.busy} />
         <div className="stat-row">
           <div><span className="muted">Tiempo jugado</span><b>{fmtTime(st?.play_secs ?? 0)}</b></div>
           <div><span className="muted">Última vez</span><b>{fmtAgo(st?.last_played ?? 0)}</b></div>

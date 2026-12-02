@@ -111,6 +111,9 @@ pub struct Data {
     pub favorites: BTreeSet<String>,
     pub profile: Profile,
     pub game_opts: BTreeMap<String, GameOpts>,
+    /// Descripción, ESRB, fecha… de LaunchBox Games DB, por id de juego.
+    #[serde(default)]
+    pub meta: BTreeMap<String, crate::metadata::GameMeta>,
 }
 
 impl Data {

@@ -219,12 +219,24 @@ pub fn has_ps1(data_dir: &Path) -> bool {
     PS1_SLOTS.iter().any(|(n, _, _)| dir(data_dir, "ps1").join(n).is_file())
 }
 
-/// Archivo de configuración extra para RetroArch: le dice dónde están las BIOS de PS1.
-pub fn retroarch_append_cfg(data_dir: &Path) -> Result<PathBuf, String> {
+/// Archivo de configuración extra para RetroArch: dónde están las BIOS de PS1 (si se agregaron en Retro Box)
+/// y los perfiles de control incluidos junto al ejecutable (Linux los necesita para reconocer el mando).
+/// Devuelve `None` si no hay nada que indicar.
+pub fn retroarch_append_cfg(data_dir: &Path, exe_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let mut lines = vec![];
+    if has_ps1(data_dir) {
+        lines.push(format!("system_directory = \"{}\"", dir(data_dir, "ps1").display().to_string().replace('\\', "/")));
+    }
+    if let Some(auto) = exe_dir.map(|d| d.join("autoconfig")).filter(|d| d.is_dir()) {
+        lines.push(format!("joypad_autoconfig_dir = \"{}\"", auto.display().to_string().replace('\\', "/")));
+        lines.push("input_autodetect_enable = \"true\"".into());
+    }
+    if lines.is_empty() {
+        return Ok(None);
+    }
     let p = data_dir.join("retroarch-retrobox.cfg");
-    let sys = dir(data_dir, "ps1").display().to_string().replace('\\', "/");
-    std::fs::write(&p, format!("system_directory = \"{sys}\"\n")).map_err(|e| e.to_string())?;
-    Ok(p)
+    std::fs::write(&p, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    Ok(Some(p))
 }
 
 /// ¿Hay alguna BIOS de PS1 en las carpetas de RetroArch (por si la pusiste a mano)?
@@ -325,7 +337,7 @@ pub fn prepare_pcsx2(data_dir: &Path, pcsx2: &Path) -> Result<(), String> {
 }
 
 /// Lee `clave = valor` de un INI. `section = None` busca en todo el archivo (como retroarch.cfg).
-fn ini_value(text: &str, section: Option<&str>, key: &str) -> Option<String> {
+pub(crate) fn ini_value(text: &str, section: Option<&str>, key: &str) -> Option<String> {
     let mut current = String::new();
     for line in text.lines() {
         let t = line.trim();
@@ -345,7 +357,7 @@ fn ini_value(text: &str, section: Option<&str>, key: &str) -> Option<String> {
 }
 
 /// Pone `clave = valor` en una sección del INI (la crea si no existe) sin tocar lo demás.
-fn set_ini_value(text: &str, section: &str, key: &str, value: &str) -> String {
+pub(crate) fn set_ini_value(text: &str, section: &str, key: &str, value: &str) -> String {
     let mut out: Vec<String> = vec![];
     let mut current = String::new();
     let mut done = false;
@@ -439,7 +451,7 @@ mod tests {
         import(&tmp, &eu).unwrap();
         let st = status(&tmp);
         assert_eq!(st.ps1.iter().map(|s| s.status).collect::<Vec<_>>(), vec!["respaldo", "ok", "ok"]);
-        assert!(retroarch_append_cfg(&tmp).is_ok());
+        assert!(retroarch_append_cfg(&tmp, None).unwrap().is_some());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

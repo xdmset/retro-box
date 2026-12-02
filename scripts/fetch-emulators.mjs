@@ -5,7 +5,7 @@
 //   node scripts/fetch-emulators.mjs            (sistema actual)
 //   node scripts/fetch-emulators.mjs windows    (o linux)
 //
-// RETROBOX_EMU_DIR cambia la carpeta de salida (útil para probar).
+// RETROBOX_EMU_DIR cambia la carpeta de salida y RETROBOX_SOLO=clave1,clave2 baja solo esos (útil para probar).
 // Necesita 7-Zip en el PATH (7z, 7za o 7zz). Si existe GITHUB_TOKEN se usa para no topar el límite de la API.
 // Cada emulador guarda su versión en emulators/<clave>/.version; si ya está la última, no se vuelve a bajar.
 // En Linux, ares y Dolphin no publican binarios portables: Retro Box los instala con Flatpak desde Ajustes.
@@ -94,6 +94,17 @@ function find(dir, test) {
   return null;
 }
 
+function findDir(dir, name) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!e.isDirectory()) continue;
+    const p = path.join(dir, e.name);
+    if (e.name === name) return p;
+    const f = findDir(p, name);
+    if (f) return f;
+  }
+  return null;
+}
+
 /** Copia un ejecutable (AppImage o binario) con el nombre que busca Retro Box. */
 function place(src, dir, name) {
   const dst = path.join(dir, name);
@@ -147,7 +158,18 @@ const EMULATORS = [
     linux: {
       get: () => retroarch("linux"),
       install: async (s, d) => {
-        await unpackExe(s, d, "retroarch", (n) => n.endsWith(".AppImage"));
+        // Además del AppImage se conservan los perfiles de control (autoconfig): con el controlador udev de
+        // Linux, RetroArch no reconoce ningún mando sin ellos. Retro Box se los indica con --appendconfig.
+        const work = path.join(TMP, "x-retroarch");
+        fs.rmSync(work, { recursive: true, force: true });
+        extract(await download(s.url, s.file), work, ["assets"]);
+        const exe = find(work, (n) => n.endsWith(".AppImage"));
+        if (!exe) throw new Error("No encontré el AppImage de RetroArch");
+        place(exe, d, "retroarch");
+        const auto = findDir(work, "autoconfig");
+        if (!auto) throw new Error("No encontré los perfiles de control (autoconfig) de RetroArch");
+        fs.cpSync(auto, path.join(d, "autoconfig"), { recursive: true });
+        fs.rmSync(work, { recursive: true, force: true });
         const cores = path.join(d, "cores");
         fs.mkdirSync(cores, { recursive: true });
         extract(await download("https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_psx_hw_libretro.so.zip", "beetle-psx-hw-linux.zip"), cores);
@@ -180,7 +202,9 @@ const EMULATORS = [
 fs.mkdirSync(TMP, { recursive: true });
 const done = [];
 let failed = 0;
+const SOLO = process.env.RETROBOX_SOLO?.split(",");
 for (const emu of EMULATORS) {
+  if (SOLO && !SOLO.includes(emu.key)) continue;
   const how = emu[OS];
   const dir = path.join(ROOT, emu.key);
   if (!how) {
