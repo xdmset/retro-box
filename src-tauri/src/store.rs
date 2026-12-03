@@ -72,6 +72,8 @@ pub struct Settings {
     pub emulators: BTreeMap<String, EmuConfig>,
     /// Idioma de la interfaz: "es" o "en".
     pub lang: String,
+    /// Última versión de Retro Box que abriste (para avisar "se actualizó" con sus novedades).
+    pub last_version: String,
 }
 
 impl Default for Settings {
@@ -87,6 +89,7 @@ impl Default for Settings {
             screenshots_dir: None,
             emulators: EMULATORS.iter().map(|e| (e.key.to_string(), EmuConfig::default())).collect(),
             lang: "es".into(),
+            last_version: String::new(),
         }
     }
 }

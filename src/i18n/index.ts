@@ -29,3 +29,7 @@ export function t(es: string, vars?: Record<string, string | number>): string {
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
   return s;
 }
+
+/** Marca un texto para traducir más tarde con t(texto) (tablas, listas). No traduce: solo lo registra
+ *  para que `npm run i18n` revise que tenga su inglés. */
+export const tk = (es: string) => es;

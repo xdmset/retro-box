@@ -5,7 +5,7 @@ import { api, on } from "../api";
 import { useApp } from "../state";
 import { t } from "../i18n";
 import { AddFolderButton } from "./Library";
-import { IconFolder, IconX } from "../components/Icons";
+import { IconFolder, IconMoon, IconSun, IconX } from "../components/Icons";
 import { BiosSection } from "../components/Bios";
 import { UpdatesSection } from "../components/Updates";
 import { MetaSection } from "../components/Meta";
@@ -71,17 +71,20 @@ export function SettingsScreen() {
     <div className="settings sc">
       <section className="pill card-s">
         <h3>{t("Apariencia")}</h3>
-        <div className="row between">
+        <div className="row between setting-row">
           <span>{t("Idioma")}</span>
+          <div className="pill seg" role="radiogroup" aria-label={t("Idioma")}>
+            {/* Cada idioma con su propio nombre: no se traducen. */}
+            <button role="radio" aria-checked={s.lang !== "en"} className={`chip${s.lang !== "en" ? " on" : ""}`} onClick={() => save({ lang: "es" })}>Español</button>
+            <button role="radio" aria-checked={s.lang === "en"} className={`chip${s.lang === "en" ? " on" : ""}`} onClick={() => save({ lang: "en" })}>English</button>
+          </div>
         </div>
-        <div className="row">
-          {/* Cada idioma con su propio nombre: no se traducen. */}
-          <button className={`btn grow${s.lang !== "en" ? " pri" : ""}`} onClick={() => save({ lang: "es" })}>Español</button>
-          <button className={`btn grow${s.lang === "en" ? " pri" : ""}`} onClick={() => save({ lang: "en" })}>English</button>
-        </div>
-        <div className="row">
-          <button className={`btn grow${s.theme !== "light" ? " pri" : ""}`} onClick={() => save({ theme: "dark" })}>{t("Oscuro")}</button>
-          <button className={`btn grow${s.theme === "light" ? " pri" : ""}`} onClick={() => save({ theme: "light" })}>{t("Claro")}</button>
+        <div className="row between setting-row">
+          <span>{t("Tema")}</span>
+          <div className="pill seg" role="radiogroup" aria-label={t("Tema")}>
+            <button role="radio" aria-checked={s.theme !== "light"} className={`chip${s.theme !== "light" ? " on" : ""}`} onClick={() => save({ theme: "dark" })}><IconMoon size={15} />{t("Oscuro")}</button>
+            <button role="radio" aria-checked={s.theme === "light"} className={`chip${s.theme === "light" ? " on" : ""}`} onClick={() => save({ theme: "light" })}><IconSun size={15} />{t("Claro")}</button>
+          </div>
         </div>
         <div className="row between"><span>{t("Líneas de TV en el fondo")}</span><Switch label={t("Líneas de TV")} on={s.scanlines} onChange={(v) => save({ scanlines: v })} /></div>
         <div className="row between"><span>{t("Sonidos de interfaz")}</span><Switch label={t("Sonidos")} on={s.sounds} onChange={(v) => save({ sounds: v })} /></div>

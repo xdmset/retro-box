@@ -167,9 +167,9 @@ main.screen { position: absolute; left: 140px; right: 140px; top: 104px; bottom:
 .section-head.left { justify-content: flex-start; align-items: center; }
 .section-head h2 { font-size: 26px; }
 .section-head h2.big, h2.big { font-size: 32px; }
-.recents { display: flex; flex-direction: column; gap: 14px; overflow: hidden; flex-shrink: 0; max-height: 360px; opacity: 1; transition: max-height .45s cubic-bezier(.16,1,.3,1), opacity .3s, margin .45s cubic-bezier(.16,1,.3,1); }
+.recents { display: flex; flex-direction: column; gap: 14px; overflow: hidden; flex-shrink: 0; max-height: 370px; opacity: 1; transition: max-height .45s cubic-bezier(.16,1,.3,1), opacity .3s, margin .45s cubic-bezier(.16,1,.3,1); }
 .recents.hidden { max-height: 0; opacity: 0; margin-bottom: -14px; }
-.recent-row { display: flex; gap: 18px; align-items: flex-end; height: 262px; overflow: hidden; padding: 0 2px; }
+.recent-row { display: flex; gap: 18px; align-items: flex-end; height: 272px; overflow: hidden; padding: 10px 2px 0; }
 .hero-caption { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; max-width: 100%; text-align: left; }
 .hero-caption b { font-family: "Chakra Petch", sans-serif; font-size: 18px; line-height: 1.1; }
 .lift .cover:hover, .lift:hover .cover { transform: translateY(-5px); }
@@ -201,7 +201,8 @@ main.screen { position: absolute; left: 140px; right: 140px; top: 104px; bottom:
 .slot-box { height: 170px; display: flex; align-items: flex-end; justify-content: center; }
 .slot:hover .cover { transform: translateY(-6px); }
 .slot-title { font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; display: flex; justify-content: center; align-items: center; gap: 5px; min-width: 0; }
-.slot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slot-title .marquee { flex: 0 1 auto; }
+.slot-title .marquee:not(.over) { text-align: center; }
 .slot-title > :not(.slot-name) { flex-shrink: 0; }
 .fav-dot { color: #ff5fa2; display: inline-flex; }
 .disc-mini { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: var(--s2); color: var(--mt); flex-shrink: 0; }
@@ -242,8 +243,8 @@ main.screen { position: absolute; left: 140px; right: 140px; top: 104px; bottom:
 .shot-big { max-width: 80%; max-height: 75%; border-radius: 12px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
 
 /* ---------- Juego ---------- */
-.game { position: absolute; inset: 0; display: flex; gap: clamp(28px, 5vw, 70px); align-items: center; padding-left: 30px; }
-.game-left { display: flex; flex-direction: column; align-items: center; gap: 20px; width: 360px; flex-shrink: 0; }
+.game { position: absolute; inset: 0; display: flex; gap: clamp(28px, 4.5vw, 90px); align-items: center; justify-content: center; padding: 0 clamp(0px, 2vw, 40px); }
+.game-left { display: flex; flex-direction: column; align-items: center; gap: 20px; width: clamp(320px, 30vw, 600px); flex-shrink: 0; }
 .flip-stage { perspective: 1600px; }
 .flip { position: relative; transform-style: preserve-3d; transition: transform .8s cubic-bezier(.16,1,.3,1); }
 .face { position: absolute; inset: 0; backface-visibility: hidden; display: grid; place-items: center; }
@@ -259,11 +260,11 @@ main.screen { position: absolute; left: 140px; right: 140px; top: 104px; bottom:
 .back-fallback dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .back-fallback dt { opacity: .6; }
 .back-fallback dd { margin: 0; font-weight: 600; }
-.game-info { flex: 1; max-width: 640px; max-height: 100%; overflow-y: auto; padding: 4px 6px 12px 0; display: flex; flex-direction: column; gap: 22px; }
+.game-info { flex: 1; max-width: 1100px; max-height: 100%; overflow-y: auto; padding: 4px 6px 12px 0; display: flex; flex-direction: column; gap: 22px; }
 .game-info::-webkit-scrollbar { width: 6px; }
 .game-info::-webkit-scrollbar-thumb { background: var(--ln); border-radius: 3px; }
 .badge-sys { font-family: "Press Start 2P", monospace; font-size: 9px; color: #111; background: #ffb547; padding: 7px 9px; border-radius: 6px; }
-.game-title { font-size: clamp(28px, min(4.4vw, 6.5vh), 60px); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex-shrink: 0; line-height: .95; text-transform: uppercase; }
+.game-title { font-size: clamp(28px, min(4.6vw, 7vh), 84px); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex-shrink: 0; line-height: .95; text-transform: uppercase; }
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; padding-top: 16px; border-top: 1px solid var(--ln); }
 .stat-row div { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .stat-row b { font-size: 16px; }
@@ -394,3 +395,90 @@ p code, .small code { display: inline; padding: 1px 6px; border-radius: 5px; whi
 .ctl-state.wait { background: rgba(92,225,230,.15); color: var(--acc); }
 .ctl-state.manual { background: rgba(255,181,71,.15); color: #e89b1e; }
 .translate-all { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--ln); }
+
+/* ---------- Texto que se desplaza solo (nombres largos) ---------- */
+.marquee { display: block; overflow: hidden; white-space: nowrap; min-width: 0; max-width: 100%; }
+.marquee-inner { display: inline-block; will-change: transform; }
+.marquee.over { -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent); }
+.marquee.always.over .marquee-inner,
+.slot:hover .marquee.over .marquee-inner, .slot:focus .marquee.over .marquee-inner,
+.lift:hover .marquee.over .marquee-inner, .lift:focus .marquee.over .marquee-inner { animation: marquee var(--secs, 6s) ease-in-out infinite alternate; }
+@keyframes marquee { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(var(--shift, 0)); } }
+
+/* ---------- Tarjeta grande de "Recientes": mismo efecto que las demás cajas ---------- */
+.hero-btn { display: flex; flex-direction: column; align-items: flex-start; }
+.hero-btn .hero-caption { contain: inline-size; width: 100%; }
+.lift .hero-cover { transition: transform .3s cubic-bezier(.2,.8,.2,1), box-shadow .3s; }
+.lift:hover .hero-cover { transform: translateY(-5px); box-shadow: 0 18px 36px rgba(0,0,0,.55); }
+/* El anillo de foco va en la portada, no en el botón (que incluye el nombre y se veía recortado). */
+.lift:focus-visible, .pad-mode .lift:focus { box-shadow: none !important; outline: none; }
+.lift:focus-visible .cover, .lift:focus-visible .hero-cover, .pad-mode .lift:focus .hero-cover { box-shadow: 0 0 0 3px var(--acc), 0 0 28px var(--glow); transform: translateY(-6px); }
+.lift .hero-caption b { transition: color .2s; }
+.lift:hover .hero-caption b, .lift:focus-visible .hero-caption b, .pad-mode .lift:focus .hero-caption b { color: var(--acc); }
+.setting-row { min-height: 44px; }
+.setting-row .seg .chip { height: 34px; padding: 0 14px; }
+
+/* ---------- Carátula en grande ---------- */
+.flip-stage.zoomable { cursor: zoom-in; }
+.flip-stage.zoomable:hover .flip { filter: brightness(1.06); }
+.viewer { gap: 16px; padding: 24px; cursor: zoom-out; }
+.viewer-img { max-width: min(92vw, 1400px); max-height: calc(100vh - 120px); object-fit: contain; border-radius: 8px; box-shadow: 0 30px 80px rgba(0,0,0,.6); cursor: default; animation: viewerIn .35s cubic-bezier(.16,1,.3,1) both; }
+.viewer-bar { cursor: default; }
+@keyframes viewerIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+.meta-overview p { font-size: clamp(14px, .95vw, 17px); }
+
+/* ---------- Novedades después de actualizar ---------- */
+.dialog.whats-new { width: min(560px, calc(100vw - 32px)); }
+.dialog.whats-new .btn { flex: 0 0 auto; align-self: flex-end; min-width: 140px; }
+.changes { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--mt); font-size: 14px; line-height: 1.5; max-height: 50vh; overflow-y: auto; }
+.changes li { animation: rise .4s cubic-bezier(.16,1,.3,1) both; }
+.changes li:nth-child(2) { animation-delay: .05s; } .changes li:nth-child(3) { animation-delay: .1s; } .changes li:nth-child(4) { animation-delay: .15s; }
+.changes li:nth-child(5) { animation-delay: .2s; } .changes li:nth-child(6) { animation-delay: .25s; } .changes li:nth-child(n+7) { animation-delay: .3s; }
+
+/* ---------- Animaciones ---------- */
+@keyframes slideRight { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes hintsIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes coverIn { from { opacity: 0; transform: perspective(1200px) rotateY(-24deg) translateX(-20px); } to { opacity: 1; transform: none; } }
+@keyframes shine { from { transform: translateX(-120%) skewX(-18deg); } to { transform: translateX(220%) skewX(-18deg); } }
+
+/* Chips: se "hunden" al presionarlos. */
+.chip { transition: all .25s, transform .12s; }
+.chip:active:not(:disabled) { transform: scale(.95); }
+
+/* Ficha del juego: la caja entra girando y la información sube por partes. */
+.game-left { animation: slideRight .5s cubic-bezier(.16,1,.3,1) both; }
+.game-left .flip-stage { animation: coverIn .7s cubic-bezier(.16,1,.3,1) both; }
+.game-info > * { animation: fadeUp .5s cubic-bezier(.16,1,.3,1) both; }
+.game-info > :nth-child(2) { animation-delay: .05s; } .game-info > :nth-child(3) { animation-delay: .1s; }
+.game-info > :nth-child(4) { animation-delay: .15s; } .game-info > :nth-child(5) { animation-delay: .2s; } .game-info > :nth-child(n+6) { animation-delay: .25s; }
+
+/* Brillo que cruza la portada al pasar el cursor o enfocarla. */
+.cover, .hero-cover { isolation: isolate; }
+.cover::after, .hero-cover::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; pointer-events: none; z-index: 2;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.22), transparent); transform: translateX(-120%) skewX(-18deg); }
+.slot:hover .cover::after, .slot:focus .cover::after, .lift:hover .cover::after, .lift:hover .hero-cover::after,
+.lift:focus-visible .hero-cover::after, .pad-mode .lift:focus .hero-cover::after, .jc-wrap:hover .cover::after { animation: shine .8s ease-out; }
+
+/* Tarjetas de consolas: la foto se acerca un poco. */
+.console .console-art img { transition: transform .4s cubic-bezier(.2,.8,.2,1); }
+.console:hover:not(:disabled) .console-art img, .pad-mode .console:focus .console-art img { transform: scale(1.08) translateY(-3px); }
+
+/* Botones laterales: el ícono rebota un poco al pasar el cursor. */
+.rail svg { transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+.rail:hover svg { transform: scale(1.12) rotate(-6deg); }
+.rail[aria-label] .p1 { transition: transform .3s; }
+
+/* La barra de pistas aparece deslizándose. */
+.hints { animation: hintsIn .3s cubic-bezier(.16,1,.3,1) both; }
+
+/* Panel de filtros y filas de emuladores. */
+.filters { animation: fadeUp .3s cubic-bezier(.16,1,.3,1) both; }
+.emu-ctl, .emu { transition: background .2s; }
+.emu-ctl:hover { background: color-mix(in srgb, var(--s2) 40%, transparent); }
+
+/* Quien prefiere menos movimiento (ajuste del sistema) no ve animaciones. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .marquee-inner { animation: none !important; }
+}

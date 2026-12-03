@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, fileUrl, on } from "./api";
-import { UpdateBanner } from "./components/Updates";
+import { UpdateBanner, WhatsNew } from "./components/Updates";
 import { blip, focusFirst, move, setPadMode, type Dir } from "./nav";
 import { useApp } from "./state";
 import { locale, t } from "./i18n";
@@ -61,6 +61,21 @@ export default function App() {
   useEffect(() => {
     if (document.body.classList.contains("pad-mode")) window.setTimeout(focusFirst, 120);
   }, [screen]);
+
+  // ¿La ventana de Retro Box tiene el foco? (evento de Tauri + respaldo con focus/blur del navegador).
+  const windowFocused = useRef(document.hasFocus());
+  useEffect(() => {
+    const onFocus = () => { windowFocused.current = true; };
+    const onBlur = () => { windowFocused.current = false; };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    const un = getCurrentWindow().onFocusChanged(({ payload }) => { windowFocused.current = payload; });
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      un.then((f) => f());
+    };
+  }, []);
 
   // Entrada unificada: control (backend) + teclado.
   useEffect(() => {
@@ -132,6 +147,9 @@ export default function App() {
       }
     };
     const unPad = on<{ button: string; pad: number }>("pad", (e) => {
+      // El control solo maneja Retro Box cuando su ventana tiene el foco: si estás en otra ventana
+      // (el navegador, o un emulador que abrió su propia ventana), los botones no hacen nada aquí.
+      if (!windowFocused.current) return;
       setInput("pad");
       setLastPress((p) => ({ ...p, [e.pad]: e.button }));
       handle(e.button, "pad");
@@ -210,6 +228,7 @@ export default function App() {
         <button className="rail" aria-label={t("Cambiar tema claro u oscuro")} onClick={() => app.saveSettings({ ...settings, theme: dark ? "light" : "dark" })}>
           {dark ? <IconSun /> : <IconMoon />}
         </button>
+        <button className={rail("settings")} aria-label={t("Ajustes")} onClick={() => go("settings")}><IconGear size={24} /></button>
       </div>
 
       <div className="rails left">
@@ -248,6 +267,7 @@ export default function App() {
       {oskTarget && <Keyboard target={oskTarget} onClose={() => setOskTarget(null)} bind={(api) => { oskApi.current = api; }} />}
 
       <UpdateBanner />
+      <WhatsNew />
       {app.toastMsg && <div role="status" className="toast">{app.toastMsg}</div>}
 
       {app.playing && (

@@ -5,6 +5,8 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useApp } from "../state";
 import { t } from "../i18n";
+import { createPortal } from "react-dom";
+import { changesSince } from "../changelog";
 
 // Actualizaciones: Retro Box revisa en GitHub si hay una versión publicada más nueva.
 // En Windows y en el AppImage de Linux se descarga e instala sola; con .deb/.rpm se abre la página de descarga.
@@ -126,5 +128,40 @@ export function UpdatesSection() {
           : <button className="btn" disabled={checking} onClick={search}>{checking ? t("Buscando…") : t("Buscar actualizaciones")}</button>}
       </div>
     </section>
+  );
+}
+
+/** Una vez después de actualizar: "Retro Box se actualizó a la versión X" con sus novedades. */
+export function WhatsNew() {
+  const app = useApp();
+  const [version, setVersion] = useState<string | null>(null);
+  const settings = app.snap.data.settings;
+  useEffect(() => { getVersion().then(setVersion).catch(() => {}); }, []);
+  const last = settings.last_version ?? "";
+  // Primera vez que se abre (o datos de antes de este aviso): se guarda la versión sin mostrar nada.
+  useEffect(() => {
+    if (version && !last) app.saveSettings({ ...settings, last_version: version });
+  }, [version, last]);
+  const close = () => { if (version) app.saveSettings({ ...settings, last_version: version }); };
+  useEffect(() => {
+    window.addEventListener("rb-close", close);
+    return () => window.removeEventListener("rb-close", close);
+  });
+  if (!version || !last || last === version) return null;
+  const changes = changesSince(last, version);
+  return createPortal(
+    <div className="overlay dim" data-modal>
+      <div className="pill dialog whats-new" role="dialog" aria-label={t("Retro Box se actualizó")}>
+        <span className="eyebrow">{t("ACTUALIZADO")}</span>
+        <h2>{t("Retro Box se actualizó a la versión {v}", { v: version })}</h2>
+        {changes.length > 0 && (
+          <ul className="changes">
+            {changes.flatMap((c) => c.items).map((item) => <li key={item}>{t(item)}</li>)}
+          </ul>
+        )}
+        <button className="btn pri" data-autofocus onClick={close}>{t("¡Genial!")}</button>
+      </div>
+    </div>,
+    document.querySelector(".shell") ?? document.body,
   );
 }

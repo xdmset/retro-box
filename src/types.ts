@@ -44,6 +44,8 @@ export interface Settings {
   emulators: Record<string, EmuConfig>;
   /** Idioma de la interfaz. */
   lang: "es" | "en";
+  /** Última versión abierta (para el aviso de novedades). */
+  last_version: string;
 }
 
 export interface Profile {

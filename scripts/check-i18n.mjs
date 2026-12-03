@@ -15,7 +15,7 @@ const files = [];
 })(root);
 
 const used = new Map();
-const re = /\bt\(\s*(["'`])((?:\\.|(?!\1).)*)\1/gs;
+const re = /\btk?\(\s*(["'`])((?:\\.|(?!\1).)*)\1/gs;
 for (const f of files) {
   // Sin comentarios (los // al inicio de línea o tras un espacio, y los /* … */).
   const src = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");

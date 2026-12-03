@@ -7,6 +7,7 @@ import { Cover, fitHeight, HeroCover } from "../components/Cover";
 import { IconFolder, IconGrid, IconHeart, IconLeft, IconList, IconRight, IconSearch } from "../components/Icons";
 import type { Game } from "../types";
 import { genresEs } from "../components/Meta";
+import { Marquee } from "../components/Marquee";
 
 type Sort = "az" | "rec" | "mas" | "new" | "rel";
 
@@ -45,6 +46,22 @@ export function Library() {
   const year = (g: Game) => parseInt(meta[g.id]?.release?.slice(0, 4) ?? "", 10) || 0;
   const genresOf = (g: Game) => (meta[g.id]?.genres ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   const [collapsed, setCollapsed] = useState(false);
+  const lockUntil = useRef(0);
+  // "Recientes" se oculta al bajar y reaparece solo al volver hasta arriba. Antes, al ocultarse la retícula
+  // crecía, el scroll regresaba a 0 y volvía a aparecer: el scroll "saltaba" hacia arriba. Ahora:
+  // - solo se oculta si después de ocultarse seguirá habiendo contenido para desplazarse;
+  // - solo reaparece arriba del todo;
+  // - durante la animación (0.5 s) se ignoran los cambios de scroll que ella misma provoca.
+  const onGridScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (performance.now() < lockUntil.current) return;
+    const room = el.scrollHeight - el.clientHeight;
+    const next = collapsed ? el.scrollTop > 2 : el.scrollTop > 40 && room > 400;
+    if (next !== collapsed) {
+      lockUntil.current = performance.now() + 550;
+      setCollapsed(next);
+    }
+  };
   const chipsRef = useRef<HTMLDivElement>(null);
 
   const secs = (g: Game) => stats[g.id]?.play_secs ?? 0;
@@ -123,14 +140,14 @@ export function Library() {
         </div>
         <div className="recent-row">
           {hero.cover ? (
-            <button className="bare lift" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
+            <button className="bare lift hero-btn" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
               <HeroCover image={hero.cover} fmt={app.sys(hero.system)?.fmt ?? "ps2"} h={220} />
-              <div className="hero-caption"><b>{hero.title}</b><span className="muted small">{last(hero) ? t("{time} jugadas · {ago}", { time: fmtTime(secs(hero)), ago: fmtAgo(last(hero)) }) : app.sys(hero.system)?.label}</span></div>
+              <div className="hero-caption"><b><Marquee text={hero.title} /></b><span className="muted small">{last(hero) ? t("{time} jugadas · {ago}", { time: fmtTime(secs(hero)), ago: fmtAgo(last(hero)) }) : app.sys(hero.system)?.label}</span></div>
             </button>
           ) : (
-            <button className="bare lift" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
+            <button className="bare lift hero-btn" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
               <Cover id={hero.id} title={hero.title} fmt={app.sys(hero.system)?.fmt ?? "ps2"} h={220} image={null} />
-              <div className="hero-caption"><b>{hero.title}</b><span className="muted small">{last(hero) ? t("{time} jugadas · {ago}", { time: fmtTime(secs(hero)), ago: fmtAgo(last(hero)) }) : app.sys(hero.system)?.label}</span></div>
+              <div className="hero-caption"><b><Marquee text={hero.title} /></b><span className="muted small">{last(hero) ? t("{time} jugadas · {ago}", { time: fmtTime(secs(hero)), ago: fmtAgo(last(hero)) }) : app.sys(hero.system)?.label}</span></div>
             </button>
           )}
           {recents.slice(1).map((g) => (
@@ -203,7 +220,7 @@ export function Library() {
         <button className="arr" aria-label={t("Ver más consolas")} onClick={() => chipsRef.current?.scrollBy({ left: 280, behavior: "smooth" })}><IconRight size={16} /></button>
       </div>
 
-      <div className="grid-scroll sc" onScroll={(e) => { const h = e.currentTarget.scrollTop > 24; if (h !== collapsed) setCollapsed(h); }}>
+      <div className="grid-scroll sc" onScroll={onGridScroll}>
         {!list.length && <div className="muted center pad">{t("No hay juegos con estos filtros.")}</div>}
         {view === "grid" ? (
           <div className="game-grid">
@@ -212,7 +229,7 @@ export function Library() {
               return (
                 <button key={g.id} className="bare slot" data-game-id={g.id} onClick={() => app.openGame(g.id)} style={{ animationDelay: `${Math.min(i, 20) * 0.02}s` }}>
                   <div className="slot-box"><Cover id={g.id} title={g.title} fmt={fmt} h={fitHeight(fmt, 148, 166)} image={g.cover} /></div>
-                  <span className="slot-title" title={g.title}>{app.isFav(g.id) && <span className="fav-dot" aria-label={t("Favorito")}><IconHeart size={11} filled /></span>}<span className="slot-name">{g.title}</span>{g.discs.length > 1 && <span className="disc-mini">{g.discs.length} CD</span>}</span>
+                  <span className="slot-title" title={g.title}>{app.isFav(g.id) && <span className="fav-dot" aria-label={t("Favorito")}><IconHeart size={11} filled /></span>}<Marquee text={g.title} mode="hover" className="slot-name" />{g.discs.length > 1 && <span className="disc-mini">{g.discs.length} CD</span>}</span>
                 </button>
               );
             })}

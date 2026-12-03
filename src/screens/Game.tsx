@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useWindowSize } from "../hooks";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl, fmtAgo, fmtTime } from "../api";
@@ -8,6 +9,7 @@ import { Cover, coverRatio, fitHeight, gameColors } from "../components/Cover";
 import { IconFlip, IconHeart, IconPlay, IconX } from "../components/Icons";
 import { GameMetaBlock, useMetaDownload } from "../components/Meta";
 import { CoverPicker } from "../components/CoverPicker";
+import { CoverViewer } from "../components/CoverViewer";
 
 function fmtSize(b: number): string {
   if (b > 1024 ** 3) return `${(b / 1024 ** 3).toFixed(1)} GB`;
@@ -17,8 +19,12 @@ function fmtSize(b: number): string {
 
 export function GameScreen() {
   const app = useApp();
+  const { w: vw, h: vh } = useWindowSize();
   const metaDl = useMetaDownload();
   const [picker, setPicker] = useState(false);
+  const [viewer, setViewer] = useState<"front" | "back" | null>(null);
+  const viewerRef = useRef(false);
+  viewerRef.current = viewer !== null;
   const g = app.current;
   const [flipped, setFlipped] = useState(false);
   const [showBack, setShowBack] = useState(false);
@@ -72,7 +78,8 @@ export function GameScreen() {
   }, [flipped]);
 
   useEffect(() => {
-    const flip = () => setFlipped((f) => !f);
+    // Con la carátula en grande abierta, Y cambia de cara ahí (no gira la caja de atrás).
+    const flip = () => { if (!viewerRef.current) setFlipped((f) => !f); };
     const close = () => setOptsOpen(false);
     window.addEventListener("rb-flip", flip);
     window.addEventListener("rb-close", close);
@@ -83,7 +90,8 @@ export function GameScreen() {
 
   const sys = app.sys(g.system);
   const fmt = sys?.fmt ?? "ps2";
-  const h = fitHeight(fmt, 330, 420);
+  // La caja crece con la ventana (antes medía fijo 330×420 y en pantallas grandes sobraba espacio).
+  const h = fitHeight(fmt, Math.min(560, Math.max(300, vw * 0.27)), Math.min(640, Math.max(380, vh * 0.56)));
   const w = Math.round(h * coverRatio(fmt));
   const st = app.snap.data.stats[g.id];
   const emu = app.emulators.find((e) => e.key === sys?.emulator);
@@ -95,7 +103,11 @@ export function GameScreen() {
   return (
     <div className="game">
       <div className="game-left">
-        <div className="flip-stage">
+        <div
+          className={`flip-stage${(flipped ? g.back : g.cover) ? " zoomable" : ""}`}
+          title={(flipped ? g.back : g.cover) ? t("Ver en grande") : undefined}
+          onClick={() => { if (flipped ? g.back : g.cover) setViewer(flipped ? "back" : "front"); }}
+        >
           <div className="flip" style={{ width: w, height: h, transform: `rotateY(${flipped ? 180 : -10}deg)` }}>
             {!showBack && <div className="face"><Cover id={g.id} title={g.title} fmt={fmt} h={h} image={g.cover} /></div>}
             {showBack && <div className="face backface" style={{ background: c.bg }}>
@@ -154,6 +166,7 @@ export function GameScreen() {
         <p className="path muted" title={g.path}>{g.path}</p>
       </div>
 
+      {viewer && <CoverViewer front={g.cover} back={g.back} start={viewer} title={g.title} onClose={() => setViewer(null)} />}
       {picker && <CoverPicker game={g} onClose={() => setPicker(false)} />}
 
       {optsOpen && (

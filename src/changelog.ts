@@ -1,0 +1,39 @@
+import { tk } from "./i18n";
+
+// Novedades de cada versión (se muestran una vez después de actualizar). Texto en español dentro de t()
+// al mostrarse; su inglés va en i18n/en.ts. La más nueva va primero.
+export const CHANGELOG: { version: string; items: string[] }[] = [
+  {
+    version: "0.1.5",
+    items: [
+      tk("La ficha del juego aprovecha toda la pantalla."),
+      tk("Presiona la carátula para verla en grande (y la contraportada)."),
+      tk("Los nombres largos se desplazan solos para poder leerlos."),
+      tk("Arreglado: el scroll de la biblioteca ya no regresa solo hacia arriba."),
+      tk("El control solo maneja Retro Box cuando su ventana está activa."),
+      tk("Botón de ajustes arriba a la derecha; idioma y tema más claros."),
+      tk("Más animaciones en la interfaz."),
+    ],
+  },
+  {
+    version: "0.1.4",
+    items: [
+      tk("Retro Box en inglés y español."),
+      tk("Las descripciones se traducen al español sin internet."),
+      tk("Filtros por género y por década de salida."),
+      tk("Busca la portada de cualquier juego en internet."),
+      tk("Estado del control en cada emulador (Jugadores y controles)."),
+    ],
+  },
+  {
+    version: "0.1.3",
+    items: [tk("Insignias oficiales de la ESRB."), tk("La barra de pistas muestra botones del control o teclas del teclado según lo que uses.")],
+  },
+];
+
+/** Novedades de las versiones más nuevas que `since` (hasta `current`, incluida). */
+export function changesSince(since: string, current: string) {
+  const n = (v: string) => v.split(".").map((x) => parseInt(x, 10) || 0);
+  const cmp = (a: string, b: string) => { const x = n(a), y = n(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+  return CHANGELOG.filter((c) => cmp(c.version, since) > 0 && cmp(c.version, current) <= 0);
+}
