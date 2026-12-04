@@ -1,6 +1,6 @@
 [package]
 name = "retro-box"
-version = "0.1.5"
+version = "0.1.6"
 description = "Retro Box — launcher retro multiconsola, sin internet"
 edition = "2021"
 rust-version = "1.77"

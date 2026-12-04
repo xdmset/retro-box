@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWindowSize } from "../hooks";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, fileUrl, fmtAgo, fmtTime } from "../api";
+import { api, bustImage, fileUrl, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
 import { t } from "../i18n";
 import { Cover, coverRatio, fitHeight, gameColors } from "../components/Cover";
@@ -10,6 +10,7 @@ import { IconFlip, IconHeart, IconPlay, IconX } from "../components/Icons";
 import { GameMetaBlock, useMetaDownload } from "../components/Meta";
 import { CoverPicker } from "../components/CoverPicker";
 import { CoverViewer } from "../components/CoverViewer";
+import { Rating, ShotCarousel, StatusPicker } from "../components/GameUser";
 
 function fmtSize(b: number): string {
   if (b > 1024 ** 3) return `${(b / 1024 ** 3).toFixed(1)} GB`;
@@ -23,6 +24,7 @@ export function GameScreen() {
   const metaDl = useMetaDownload();
   const [picker, setPicker] = useState(false);
   const [viewer, setViewer] = useState<"front" | "back" | null>(null);
+  const [shot, setShot] = useState<string | null>(null);
   const viewerRef = useRef(false);
   viewerRef.current = viewer !== null;
   const g = app.current;
@@ -44,6 +46,19 @@ export function GameScreen() {
       app.toast(src ? (kind === "back" ? t("Contraportada guardada") : t("Portada guardada")) : (kind === "back" ? t("Contraportada quitada") : t("Portada quitada")));
       if (kind === "back" && src) setFlipped(true);
       if (kind === "front" && src) setFlipped(false);
+    } catch (e) {
+      app.toast(String(e));
+    }
+  };
+
+  const fetchBack = async () => {
+    if (!gameId) return;
+    try {
+      const g = await api.downloadBack(gameId);
+      bustImage(g.back);
+      app.updateGame(g);
+      setFlipped(true);
+      app.toast(t("Contraportada guardada"));
     } catch (e) {
       app.toast(String(e));
     }
@@ -80,7 +95,7 @@ export function GameScreen() {
   useEffect(() => {
     // Con la carátula en grande abierta, Y cambia de cara ahí (no gira la caja de atrás).
     const flip = () => { if (!viewerRef.current) setFlipped((f) => !f); };
-    const close = () => setOptsOpen(false);
+    const close = () => { setOptsOpen(false); setShot(null); };
     window.addEventListener("rb-flip", flip);
     window.addEventListener("rb-close", close);
     return () => { window.removeEventListener("rb-flip", flip); window.removeEventListener("rb-close", close); };
@@ -133,13 +148,6 @@ export function GameScreen() {
           </div>
         </div>
         <button className="btn" onClick={() => setFlipped(!flipped)}><IconFlip size={18} />{flipped ? t("Ver portada") : t("Girar la caja")}</button>
-        <div className="row img-actions">
-          <button className="chip" onClick={() => pick(flipped ? "back" : "front")}>{flipped ? t("Elegir contraportada") : t("Elegir portada")}</button>
-          {!flipped && <button className="chip" onClick={() => setPicker(true)}>{t("Buscar en internet")}</button>}
-          {(flipped ? g.back : g.cover) && (
-            <button className="chip" onClick={() => setImage(flipped ? "back" : "front", null)}>{t("Quitar")}</button>
-          )}
-        </div>
         {dragging && <div className="drop-hint">{flipped ? t("Suelta la imagen para usarla como contraportada") : t("Suelta la imagen para usarla como portada")}</div>}
       </div>
 
@@ -148,7 +156,7 @@ export function GameScreen() {
           <span className="badge-sys">{sys?.label}</span>
           {g.region && <span className="muted">{g.region}</span>}
           {g.discs.length > 1 && <span className="disc-chip">{t("{n} discos", { n: g.discs.length })}</span>}
-          <span className="muted">{t("Emulador:")} {emu?.name ?? "—"}{emu && !emu.found ? ` ${t("(no encontrado)")}` : ""}</span>
+          {emu && !emu.found && <span className="warn-chip">{t("Falta el emulador {emu}", { emu: emu.name })}</span>}
         </div>
         <h1 className="game-title">{g.title}</h1>
         <div className="row wrap">
@@ -156,34 +164,67 @@ export function GameScreen() {
           <button className="btn big" onClick={() => app.toggleFav(g.id)}><span style={{ color: "#FF5FA2", display: "inline-flex" }}><IconHeart size={18} filled={fav} /></span>{fav ? t("En favoritos") : t("Favorito")}</button>
           <button className="btn big" onClick={() => setOptsOpen(true)}>{t("Opciones del juego")}</button>
         </div>
+        <div className="mine">
+          <Rating id={g.id} />
+          <StatusPicker id={g.id} />
+        </div>
         <GameMetaBlock gameId={g.id} meta={app.snap.data.meta?.[g.id]} onDownload={() => metaDl.run(false)} busy={metaDl.busy} />
+        <ShotCarousel id={g.id} onOpen={setShot} />
         <div className="stat-row">
           <div><span className="muted">{t("Tiempo jugado")}</span><b>{fmtTime(st?.play_secs ?? 0)}</b></div>
           <div><span className="muted">{t("Última vez")}</span><b>{fmtAgo(st?.last_played ?? 0)}</b></div>
           <div><span className="muted">{t("Veces abierto")}</span><b>{st?.launches ?? 0}</b></div>
-          <div><span className="muted">{t("Pantalla completa")}</span><b>{opts.fullscreen ? t("Sí") : t("No")}</b></div>
         </div>
-        <p className="path muted" title={g.path}>{g.path}</p>
       </div>
 
+      {shot && (
+        <div className="overlay dark viewer" data-modal onClick={() => setShot(null)}>
+          <img className="viewer-img" src={fileUrl(shot) ?? undefined} alt="" />
+        </div>
+      )}
       {viewer && <CoverViewer front={g.cover} back={g.back} start={viewer} title={g.title} onClose={() => setViewer(null)} />}
       {picker && <CoverPicker game={g} onClose={() => setPicker(false)} />}
 
       {optsOpen && (
         <aside className="pill side-panel" data-modal>
-          <div className="row between">
+          <div className="row between opt-head">
             <h2>{t("Opciones del juego")}</h2>
             <button className="rail small" aria-label={t("Cerrar")} onClick={() => setOptsOpen(false)}><IconX size={18} /></button>
           </div>
-          <label className="row between">
-            <span>{t("Abrir en pantalla completa")}</span>
-            <button role="switch" aria-checked={opts.fullscreen} className={`sw${opts.fullscreen ? " on" : ""}`} data-autofocus onClick={() => app.setGameOpts(g.id, { ...opts, fullscreen: !opts.fullscreen })} />
-          </label>
-          <label className="field">
-            <span>{emu ? t("Argumentos extra para {emu}", { emu: emu.name }) : t("Argumentos extra para el emulador")}</span>
-            <input defaultValue={opts.extra_args} placeholder={t("Ej.: -nogui")} onBlur={(e) => app.setGameOpts(g.id, { ...opts, extra_args: e.target.value })} />
-          </label>
-          <p className="muted small">{t("Se guardan solo para este juego y se agregan al final del comando del emulador. Para cambiar la configuración gráfica, ábrela desde el propio emulador.")}</p>
+          <div className="opt-group">
+            <h4>{t("Portada")}</h4>
+            <div className="row wrap">
+              <button className="chip" data-autofocus onClick={() => pick("front")}>{t("Elegir portada")}</button>
+              <button className="chip" onClick={() => setPicker(true)}>{t("Buscar en internet")}</button>
+              {g.cover && <button className="chip" onClick={() => setImage("front", null)}>{t("Quitar")}</button>}
+            </div>
+          </div>
+          <div className="opt-group">
+            <h4>{t("Contraportada")}</h4>
+            <div className="row wrap">
+              <button className="chip" onClick={() => pick("back")}>{t("Elegir contraportada")}</button>
+              {app.snap.data.meta?.[g.id]?.back && <button className="chip" onClick={fetchBack}>{t("Descargar de LaunchBox")}</button>}
+              {g.back && <button className="chip" onClick={() => setImage("back", null)}>{t("Quitar")}</button>}
+            </div>
+          </div>
+          <div className="opt-group">
+            <h4>{t("Emulador")}</h4>
+            <p className="small">{emu?.name ?? "—"} {emu && <span className={`found${emu.found ? "" : " missing"}`}>{emu.found ? t("Encontrado") : t("No encontrado")}</span>}</p>
+            <label className="row between">
+              <span>{t("Abrir en pantalla completa")}</span>
+              <button role="switch" aria-checked={opts.fullscreen} className={`sw${opts.fullscreen ? " on" : ""}`} onClick={() => app.setGameOpts(g.id, { ...opts, fullscreen: !opts.fullscreen })} />
+            </label>
+            <label className="field">
+              <span>{emu ? t("Argumentos extra para {emu}", { emu: emu.name }) : t("Argumentos extra para el emulador")}</span>
+              <input defaultValue={opts.extra_args} placeholder={t("Ej.: -nogui")} onBlur={(e) => app.setGameOpts(g.id, { ...opts, extra_args: e.target.value })} />
+            </label>
+            <p className="muted small">{t("Se guardan solo para este juego y se agregan al final del comando del emulador. Para cambiar la configuración gráfica, ábrela desde el propio emulador.")}</p>
+          </div>
+          <div className="opt-group">
+            <h4>{t("Archivo")}</h4>
+            <code className="path-full" title={g.path}>{g.path}</code>
+            <p className="muted small">{fmtSize(g.size)}{g.region ? ` · ${g.region}` : ""}{g.discs.length > 1 ? ` · ${t("{n} discos", { n: g.discs.length })}` : ""}</p>
+          </div>
         </aside>
       )}
     </div>

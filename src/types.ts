@@ -65,6 +65,25 @@ export interface Data {
   meta: Record<string, GameMeta>;
   /** Descripciones traducidas al español (id del juego → texto). */
   meta_es: Record<string, string>;
+  /** Calificación y estado de cada juego. */
+  user: Record<string, UserGame>;
+  /** Historial de sesiones (de la más vieja a la más nueva). */
+  sessions: Session[];
+}
+
+export type GameStatus = "" | "pendiente" | "jugando" | "completado" | "en_espera" | "abandonado";
+
+export interface UserGame {
+  /** 0 a 5, de media en media estrella (0 = sin calificar). */
+  rating: number;
+  status: GameStatus;
+}
+
+export interface Session {
+  id: string;
+  /** Inicio (segundos desde 1970). */
+  start: number;
+  secs: number;
 }
 
 export interface GameMeta {
@@ -79,6 +98,9 @@ export interface GameMeta {
   publisher: string;
   players: number | null;
   rating: number | null;
+  /** Imágenes en el CDN de LaunchBox (internas; la interfaz las pide con api.gameImages). */
+  shots?: string[];
+  back?: string | null;
 }
 
 export interface SystemDef {

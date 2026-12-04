@@ -4,6 +4,18 @@ import { tk } from "./i18n";
 // al mostrarse; su inglés va en i18n/en.ts. La más nueva va primero.
 export const CHANGELOG: { version: string; items: string[] }[] = [
   {
+    version: "0.1.6",
+    items: [
+      tk("Califica tus juegos de 1 a 5 estrellas (con medias estrellas)."),
+      tk("Marca el estado de cada juego: No empezado, Empezado, Completado, En espera o Abandonado."),
+      tk("Carrusel de capturas e imágenes en la ficha de cada juego."),
+      tk("Contraportadas desde LaunchBox (en Opciones del juego)."),
+      tk("Diario con tus estadísticas: más jugados, actividad de 30 días e historial."),
+      tk("La ficha del juego es más limpia: lo técnico está en Opciones del juego."),
+      tk("Arreglado: la contraportada se veía negra al pasar el cursor."),
+    ],
+  },
+  {
     version: "0.1.5",
     items: [
       tk("La ficha del juego aprovecha toda la pantalla."),

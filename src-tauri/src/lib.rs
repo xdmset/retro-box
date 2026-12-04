@@ -289,6 +289,14 @@ fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<Str
             s.last_played = store::now();
             if error.is_none() {
                 s.play_secs += secs;
+                d.sessions.push(store::Session { id: id.clone(), start: store::now().saturating_sub(secs), secs });
+                let extra = d.sessions.len().saturating_sub(store::MAX_SESSIONS);
+                d.sessions.drain(..extra);
+                // Si el juego estaba sin empezar, ahora queda "Jugando".
+                let u = d.user.entry(id.clone()).or_default();
+                if u.status.is_empty() || u.status == "pendiente" {
+                    u.status = "jugando".into();
+                }
             }
             let _ = st.save(&d);
         }
@@ -343,6 +351,48 @@ async fn download_covers(app: AppHandle, state: State<'_, AppState>) -> Result<C
         state.save(&d)?;
     }
     Ok(CoverSummary { done: r.total, total: r.total, found: r.found, errors: r.errors })
+}
+
+/// Guarda la calificación (0 a 5, de media en media) y el estado de un juego.
+#[tauri::command]
+fn set_game_user(state: State<AppState>, id: String, rating: f32, status: String) -> Result<store::UserGame, String> {
+    if !store::STATUSES.contains(&status.as_str()) {
+        return Err("Estado no válido.".into());
+    }
+    let mut d = state.data.lock().unwrap();
+    let u = store::UserGame { rating: ((rating.clamp(0.0, 5.0)) * 2.0).round() / 2.0, status };
+    if u == store::UserGame::default() {
+        d.user.remove(&id);
+    } else {
+        d.user.insert(id, u.clone());
+    }
+    state.save(&d)?;
+    Ok(u)
+}
+
+/// Imágenes del juego (capturas, título, fondo) como rutas locales; descarga las que falten.
+#[tauri::command]
+async fn game_images(state: State<'_, AppState>, id: String) -> Result<Vec<String>, String> {
+    let files = state.data.lock().unwrap().meta.get(&id).map(metadata::shot_files).unwrap_or_default();
+    Ok(metadata::local_images(&state.dir, &files).await)
+}
+
+/// Descarga la contraportada de LaunchBox y la usa como contraportada del juego.
+#[tauri::command]
+async fn download_back(state: State<'_, AppState>, id: String) -> Result<Game, String> {
+    let file = state.data.lock().unwrap().meta.get(&id).and_then(metadata::back_file).ok_or("No hay contraportada en LaunchBox para este juego.")?;
+    let local = metadata::local_images(&state.dir, &[file]).await;
+    let path = local.first().ok_or("No se pudo descargar la contraportada. Revisa tu conexión.")?;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut d = state.data.lock().unwrap();
+    let own = d.settings.own_covers_dir.clone();
+    let use_own = d.settings.covers.own;
+    let game = d.library.iter_mut().find(|x| x.id == id).ok_or("No se encontró el juego.")?;
+    library::set_manual_bytes(game, &state.dir, "back", &bytes)?;
+    library::attach_covers(game, &state.dir, own.as_deref(), use_own);
+    let updated = game.clone();
+    state.save(&d)?;
+    Ok(updated)
 }
 
 /// Carpeta de datos de PCSX2 y carpeta del ejecutable (None si es Flatpak), según dónde se encontró.
@@ -706,6 +756,9 @@ pub fn run() {
             download_metadata,
             cover_candidates,
             controls_status,
+            set_game_user,
+            game_images,
+            download_back,
             translator_status,
             download_translator,
             translator_file,

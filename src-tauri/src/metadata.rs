@@ -56,6 +56,12 @@ pub struct GameMeta {
     /// Calificación de la comunidad de 0 a 5.
     #[serde(default)]
     pub rating: Option<f32>,
+    /// Imágenes del juego en el CDN de LaunchBox (capturas, pantalla de título, fondos): nombres de archivo.
+    #[serde(default)]
+    pub shots: Vec<String>,
+    /// Contraportada en el CDN de LaunchBox, si hay.
+    #[serde(default)]
+    pub back: Option<String>,
 }
 
 /// Índice guardado: por consola, la lista de juegos y los nombres alternos de cada uno.
@@ -71,8 +77,9 @@ pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("metadatos")
 }
 
+/// v2: incluye imágenes y contraportadas. El índice viejo (`indice.json`) se ignora y se borra al bajar el nuevo.
 fn index_path(data_dir: &Path) -> PathBuf {
-    dir(data_dir).join("indice.json")
+    dir(data_dir).join("indice-v2.json")
 }
 
 pub fn has_index(data_dir: &Path) -> bool {
@@ -135,10 +142,11 @@ pub async fn download(data_dir: &Path, progress: impl Fn(&str, u64, u64)) -> Res
     drop(file);
     progress("procesando", 0, 0);
     let dir2 = d.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || build_index(&dir2.join("Metadata.zip"), &dir2.join("indice.json")))
+    let result = tauri::async_runtime::spawn_blocking(move || build_index(&dir2.join("Metadata.zip"), &dir2.join("indice-v2.json")))
         .await
         .map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&zip_path);
+    let _ = std::fs::remove_file(d.join("indice.json"));
     result
 }
 
@@ -207,12 +215,27 @@ fn build_index(zip_path: &Path, out: &Path) -> Result<(), String> {
                                     publisher: g("Publisher"),
                                     players: g("MaxPlayers").parse().ok(),
                                     rating: g("CommunityRating").parse::<f32>().ok().map(|r| (r * 10.0).round() / 10.0),
+                                    shots: vec![],
+                                    back: None,
                                 };
                                 let list = index.games.entry(sys.to_string()).or_default();
                                 let pos = list.len();
                                 index.alt.entry(sys.to_string()).or_default().entry(key(&meta.name)).or_insert(pos);
                                 by_db.insert(g("DatabaseID"), (sys.to_string(), pos));
                                 list.push(meta);
+                            }
+                        }
+                        "GameImage" => {
+                            // Vienen al final del archivo, cuando ya se leyeron todos los juegos.
+                            let (Some(id), Some(file), Some(kind)) = (fields.get("DatabaseID"), fields.get("FileName"), fields.get("Type")) else {
+                                path.pop();
+                                buf.clear();
+                                continue;
+                            };
+                            if let Some((sys, pos)) = by_db.get(id.trim()) {
+                                if let Some(m) = index.games.get_mut(sys).and_then(|l| l.get_mut(*pos)) {
+                                    add_image(m, kind.trim(), file.trim(), fields.get("Region").map(|r| r.trim()).unwrap_or(""));
+                                }
                             }
                         }
                         "GameAlternateName" => {
@@ -239,6 +262,87 @@ fn build_index(zip_path: &Path, out: &Path) -> Result<(), String> {
     let tmp = out.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec(&index).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, out).map_err(|e| e.to_string())
+}
+
+/// Máximo de imágenes por juego para el carrusel.
+const MAX_SHOTS: usize = 6;
+
+/// Agrega una imagen de LaunchBox al juego: capturas primero (hasta 4), luego título y un fondo.
+fn add_image(m: &mut GameMeta, kind: &str, file: &str, region: &str) {
+    let us = matches!(region, "North America" | "United States" | "World" | "");
+    match kind {
+        // Se prefiere la de Norteamérica o mundial; las de otras regiones se marcan con "~" y una de EE. UU. las reemplaza.
+        "Box - Back" => match &m.back {
+            None => m.back = Some(if us { file.to_string() } else { format!("~{file}") }),
+            Some(cur) if cur.starts_with('~') && us => m.back = Some(file.to_string()),
+            _ => {}
+        },
+        "Screenshot - Gameplay" | "Screenshot - Game Title" | "Screenshot - Game Select" | "Fanart - Background" => {
+            if m.shots.len() >= MAX_SHOTS || m.shots.iter().any(|f| f == file) {
+                return;
+            }
+            let shots_now = m.shots.iter().filter(|f| !f.starts_with('~')).count();
+            let is_shot = kind.starts_with("Screenshot");
+            // Los fondos se guardan marcados con "~" y van al final; como mucho uno.
+            if is_shot && shots_now < MAX_SHOTS - 1 {
+                let fanart_at = m.shots.iter().position(|f| f.starts_with('~')).unwrap_or(m.shots.len());
+                m.shots.insert(fanart_at, file.to_string());
+            } else if !is_shot && !m.shots.iter().any(|f| f.starts_with('~')) {
+                m.shots.push(format!("~{file}"));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Archivo de la contraportada (sin la marca interna).
+pub fn back_file(m: &GameMeta) -> Option<String> {
+    m.back.as_ref().map(|f| f.trim_start_matches('~').to_string())
+}
+
+/// Nombres de archivo de las imágenes de un juego (sin las marcas internas).
+pub fn shot_files(m: &GameMeta) -> Vec<String> {
+    m.shots.iter().map(|f| f.trim_start_matches('~').to_string()).collect()
+}
+
+pub const IMAGE_CDN: &str = "https://images.launchbox-app.com/";
+
+/// Carpeta donde se guardan las imágenes ya vistas (para tenerlas sin internet).
+pub fn images_dir(data_dir: &Path) -> PathBuf {
+    dir(data_dir).join("imagenes")
+}
+
+/// Rutas locales de las imágenes del juego; descarga las que falten (si no hay internet, devuelve las que ya estén).
+pub async fn local_images(data_dir: &Path, files: &[String]) -> Vec<String> {
+    let d = images_dir(data_dir);
+    let _ = std::fs::create_dir_all(&d);
+    let client = crate::covers::client().ok();
+    let tasks: Vec<_> = files
+        .iter()
+        .filter(|f| !f.contains('/') && !f.contains('\\') && !f.contains(".."))
+        .map(|f| {
+            let (path, url, client) = (d.join(f), format!("{IMAGE_CDN}{f}"), client.clone());
+            tauri::async_runtime::spawn(async move {
+                if path.is_file() {
+                    return Some(path);
+                }
+                let resp = client?.get(&url).timeout(Duration::from_secs(30)).send().await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let bytes = resp.bytes().await.ok()?;
+                std::fs::write(&path, &bytes).ok()?;
+                Some(path)
+            })
+        })
+        .collect();
+    let mut out = vec![];
+    for t in tasks {
+        if let Ok(Some(p)) = t.await {
+            out.push(p.display().to_string());
+        }
+    }
+    out
 }
 
 /// Busca los metadatos de cada juego. Devuelve id del juego → metadatos (solo los que coincidieron).
@@ -322,6 +426,13 @@ mod tests {
     <AlternateName>Pokémon Edición Esmeralda</AlternateName>
     <DatabaseID>77</DatabaseID>
   </GameAlternateName>
+  <GameImage><DatabaseID>590</DatabaseID><FileName>trasera-jp.jpg</FileName><Type>Box - Back</Type><Region>Japan</Region></GameImage>
+  <GameImage><DatabaseID>590</DatabaseID><FileName>fondo.jpg</FileName><Type>Fanart - Background</Type><Region>World</Region></GameImage>
+  <GameImage><DatabaseID>590</DatabaseID><FileName>trasera-us.jpg</FileName><Type>Box - Back</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>590</DatabaseID><FileName>juego1.jpg</FileName><Type>Screenshot - Gameplay</Type><Region>North America</Region></GameImage>
+  <GameImage><DatabaseID>590</DatabaseID><FileName>titulo.jpg</FileName><Type>Screenshot - Game Title</Type></GameImage>
+  <GameImage><DatabaseID>590</DatabaseID><FileName>disco.png</FileName><Type>Disc</Type></GameImage>
+  <GameImage><DatabaseID>1</DatabaseID><FileName>halo.jpg</FileName><Type>Screenshot - Gameplay</Type></GameImage>
 </LaunchBox>"#;
         let tmp = std::env::temp_dir().join(format!("retrobox-meta-{}", std::process::id()));
         std::fs::create_dir_all(dir(&tmp)).unwrap();
@@ -344,6 +455,9 @@ mod tests {
         assert_eq!(pe.esrb, "M - Mature");
         assert_eq!(pe.genres, "Horror, Role-Playing");
         assert_eq!(pe.rating, Some(4.3));
+        // Capturas antes que el fondo; la contraportada de EE. UU. gana a la de Japón; el disco no entra.
+        assert_eq!(shot_files(pe), vec!["juego1.jpg", "titulo.jpg", "fondo.jpg"]);
+        assert_eq!(back_file(pe).as_deref(), Some("trasera-us.jpg"));
         assert_eq!(found["b"].name, "Pokemon Emerald Version");
         assert_eq!(found["b"].release, "2004");
         assert_eq!(found["b"].esrb, "");

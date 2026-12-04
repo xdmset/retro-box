@@ -12,6 +12,7 @@ npm run app:build          # instaladores en src-tauri/target/release/bundle/
 npm run emuladores         # descarga los emuladores oficiales en emulators/ (RETROBOX_SOLO=clave para uno solo)
 npx tsc --noEmit           # revisar tipos del frontend
 npm run i18n               # revisar que cada t("…") tenga su inglés
+npm run simulador          # la interfaz en el navegador con backend simulado (scripts/simulador/, puerto 1499)
 cd src-tauri && cargo test # pruebas del backend (deben pasar todas)
 ```
 
@@ -30,6 +31,8 @@ Versiones fijadas: el crate `tauri` resuelve a 2.12.x, así que `@tauri-apps/api
 - `gamepad.rs`: gilrs → eventos `pad` (A/B/X/Y/flechas/LB/RB/Start/Select) con repetición; se pausa mientras hay un juego abierto. La lista de controles vive en `AppState.pads` y la interfaz la pide al arrancar con `get_pads` (gilrs no manda "conectado" de los controles que ya estaban puestos); se revisa cada segundo.
 - `controls.rs`: antes de lanzar, si hay control conectado y el emulador no tiene uno asignado: PCSX2 → asignaciones `SDL-0/...` en `[Pad1]` (se agregan junto a las de teclado; el INI admite claves repetidas); Dolphin (solo Windows) → `[GCPad1]` con `XInput/0/Gamepad` si estaba en teclado. RetroArch recibe `joypad_autoconfig_dir` con los perfiles `autoconfig/` incluidos (Linux/udev no reconoce mandos sin ellos). Mesen 2 y PPSSPP asignan solos; mGBA, melonDS y ares necesitan índices/GUID de SDL impredecibles → se configuran en el propio emulador.
 - `metadata.rs`: descripción, ESRB, fecha, género y estudio desde LaunchBox Games DB (`Metadata.zip` público, ~110 MB, sin llave). Se lee el XML en streaming, se guarda solo lo de nuestras 13 consolas en `<datos>/metadatos/indice.json` (~29 MB) y se asigna por título normalizado + nombres alternos (`Data.meta`). Se rebaja si tiene más de 30 días; al escanear, los juegos nuevos toman sus metadatos solos.
+- Metadatos también traen de LaunchBox hasta 6 imágenes por juego (`GameMeta.shots`: capturas, título, un fondo) y la contraportada (`back`, prefiere Norteamérica); índice `indice-v2.json`. Las imágenes se bajan al verlas a `<datos>/metadatos/imagenes/` (`game_images`) y luego funcionan sin internet; `download_back` guarda la contraportada como imagen manual.
+- Datos personales: `Data.user` (calificación 0–5 de media en media y estado: pendiente/jugando/completado/en_espera/abandonado; al jugar uno "pendiente" pasa a "jugando") y `Data.sessions` (historial, máx. 5000) para las estadísticas del Diario (`components/JournalStats.tsx`).
 - `translator.rs` + `src/translate.ts` + `public/bergamot/`: traducción sin internet de las descripciones (inglés → español) con Bergamot v0.6.0, el motor de Firefox (WASM + JS van en la app; el paquete npm `@browsermt/bergamot-translator` da basura en WebKitGTK, no usarlo). El modelo en→es v2.x (~37 MB) se baja del registro de Firefox Remote Settings a `<datos>/traduccion/enes/` verificando SHA-256; la interfaz lo pide como bytes (`translator_file`, `ipc::Response`) y lo pasa a un Web Worker. Requiere `'wasm-unsafe-eval'` en la CSP. Lo traducido se guarda en `Data.meta_es`.
 - Actualizaciones: `tauri-plugin-updater` con `latest.json` de la última versión publicada en GitHub Releases. Firma con la llave `~/.tauri/retrobox.key` (secreto `TAURI_SIGNING_PRIVATE_KEY` del repo; sin él, CI compila sin archivos de actualización usando `tauri.sin-actualizaciones.conf.json`). Windows y AppImage se instalan solos; .deb/.rpm abren la página de descarga. Solo llegan las versiones **publicadas** (los borradores no). Al sacar una versión: subir `version` en `tauri.conf.json`, `package.json` y `Cargo.toml`, y escribir sus novedades en `src/changelog.ts` con `tk("…")` (se muestran una vez tras actualizar; `Settings.last_version`).
 - `store.rs`: todo se guarda en `retrobox.json` en la carpeta de datos (`%APPDATA%\com.retrobox.app` / `~/.local/share/com.retrobox.app`).
@@ -60,5 +63,6 @@ Frontend (`src/`):
 - Probar con emuladores reales los argumentos de Mesen 2/MesenCE, ares y melonDS (no verificados contra cada versión).
 - Mesen 2 continúa como MesenCE; revisar nombre del ejecutable si cambia.
 - Probar navegación con un control físico (solo se probó con teclado).
+- Revisión visual: `npm run simulador` + `scripts/simulador/revisar.mjs` (Playwright instalado aparte; ver el encabezado del script).
 - Firma de código para distribuir el instalador en Windows sin advertencias.
 - Probar el instalador con emuladores incluidos en Windows (el script `scripts/fetch-emulators.mjs` solo se probó en Linux) y revisar si Mesen 2 en Windows pide el runtime de .NET.

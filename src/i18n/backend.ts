@@ -82,6 +82,10 @@ const TEMPLATES: [string, string][] = [
   ["No se pudo descargar el traductor: {a}", "Couldn't download the translator: {a}"],
   ["El archivo del traductor está dañado. Vuelve a intentarlo.", "The translator file is damaged. Try again."],
   ["Primero descarga el traductor.", "Download the translator first."],
+  // Datos del juego
+  ["Estado no válido.", "Invalid status."],
+  ["No hay contraportada en LaunchBox para este juego.", "LaunchBox has no back cover for this game."],
+  ["No se pudo descargar la contraportada. Revisa tu conexión.", "Couldn't download the back cover. Check your connection."],
   // Otros
   ["Enlace no permitido.", "Link not allowed."],
   ["No se pudo abrir el navegador: {a}", "Couldn't open the browser: {a}"],

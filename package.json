@@ -1,7 +1,7 @@
 {
   "name": "retro-box",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,8 @@
     "app:dev": "tauri dev",
     "app:build": "tauri build",
     "emuladores": "node scripts/fetch-emulators.mjs",
-    "i18n": "node scripts/check-i18n.mjs"
+    "i18n": "node scripts/check-i18n.mjs",
+    "simulador": "vite --config scripts/simulador/vite.config.mjs"
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^5.3.0",

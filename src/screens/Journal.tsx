@@ -5,6 +5,7 @@ import { useApp } from "../state";
 import { t } from "../i18n";
 import { Cover, gameColors, HeroCover } from "../components/Cover";
 import { IconFolder, IconLeft, IconRight, IconX } from "../components/Icons";
+import { JournalStats } from "../components/JournalStats";
 import type { Game, Shot } from "../types";
 
 function group(ts: number): string {
@@ -94,6 +95,8 @@ export function Journal() {
           </>
         )}
       </div>
+
+      <JournalStats />
 
       <div className="section-head left">
         <h2>{t("Capturas")}</h2>

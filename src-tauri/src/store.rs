@@ -37,6 +37,31 @@ pub struct Stat {
     pub launches: u32,
 }
 
+/// Lo que el jugador decide de cada juego.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct UserGame {
+    /// Calificación personal de 0 a 5, de media en media estrella (0 = sin calificar).
+    #[serde(default)]
+    pub rating: f32,
+    /// "", "pendiente", "jugando", "completado", "en_espera" o "abandonado".
+    #[serde(default)]
+    pub status: String,
+}
+
+pub const STATUSES: &[&str] = &["", "pendiente", "jugando", "completado", "en_espera", "abandonado"];
+
+/// Una sesión de juego (para el historial del Diario).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub id: String,
+    /// Inicio (segundos desde 1970).
+    pub start: u64,
+    pub secs: u64,
+}
+
+/// Sesiones que se conservan (las más recientes).
+pub const MAX_SESSIONS: usize = 5000;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameOpts {
     pub fullscreen: bool,
@@ -123,6 +148,12 @@ pub struct Data {
     /// Descripciones traducidas al español (id del juego → texto), hechas con el traductor sin internet.
     #[serde(default)]
     pub meta_es: BTreeMap<String, String>,
+    /// Calificación y estado de cada juego (id → datos).
+    #[serde(default)]
+    pub user: BTreeMap<String, UserGame>,
+    /// Historial de sesiones de juego, de la más vieja a la más nueva.
+    #[serde(default)]
+    pub sessions: Vec<Session>,
 }
 
 impl Data {

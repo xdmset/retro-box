@@ -2,7 +2,7 @@ import { tb } from "./i18n/backend";
 import { setLang, t } from "./i18n";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, fmtTime, on } from "./api";
-import type { EmuInfo, Game, GameOpts, Screen, Settings, Snapshot, SystemDef } from "./types";
+import type { EmuInfo, Game, GameOpts, GameStatus, Screen, Settings, Snapshot, SystemDef } from "./types";
 
 interface Playing {
   id: string;
@@ -36,6 +36,8 @@ interface Ctx {
   updateGame: (g: Game) => void;
   /** Agrega descripciones traducidas (ya guardadas en el backend). */
   mergeMetaEs: (items: Record<string, string>) => void;
+  /** Guarda calificación y estado de un juego. */
+  setUserGame: (id: string, rating: number, status: GameStatus) => Promise<void>;
   powerOpen: boolean;
   setPowerOpen: (b: boolean) => void;
   focusedGame: string | null;
@@ -145,6 +147,18 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     refresh,
     setProfileLocal: (p) => setSnap((s) => ({ ...s, data: { ...s.data, profile: { ...s.data.profile, ...p } } })),
     updateGame: (g) => setSnap((s) => ({ ...s, data: { ...s.data, library: s.data.library.map((x) => (x.id === g.id ? g : x)) } })),
+    setUserGame: async (id, rating, status) => {
+      try {
+        const u = await api.setGameUser(id, rating, status);
+        setSnap((s) => {
+          const user = { ...(s.data.user ?? {}) };
+          if (!u.rating && !u.status) delete user[id]; else user[id] = u;
+          return { ...s, data: { ...s.data, user } };
+        });
+      } catch (e) {
+        toast(String(e));
+      }
+    },
     mergeMetaEs: (items) => setSnap((s) => ({ ...s, data: { ...s.data, meta_es: { ...(s.data.meta_es ?? {}), ...items } } })),
     powerOpen,
     setPowerOpen,
