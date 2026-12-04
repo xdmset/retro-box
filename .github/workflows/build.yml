@@ -81,3 +81,23 @@ jobs:
             src-tauri/target/release/bundle/**/*.deb
             src-tauri/target/release/bundle/**/*.rpm
             src-tauri/target/release/bundle/**/*.AppImage
+
+  # Publica la versión cuando Windows y Linux compilaron bien (solo al subir una etiqueta v*).
+  # tauri-action la deja como borrador; las apps instaladas solo ven versiones publicadas.
+  publicar:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Revisar latest.json y publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p latest.json -D .
+          version=$(python3 -c "import json;print(json.load(open('latest.json'))['version'])")
+          echo "latest.json: $version"
+          if [ "v$version" != "$TAG" ]; then echo "latest.json no corresponde a $TAG"; exit 1; fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
