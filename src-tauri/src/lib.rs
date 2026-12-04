@@ -268,7 +268,14 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
             if !bios::has_ps1(&state.dir) && !bios::retroarch_has_ps1(res.cwd.as_deref()) {
                 return Err("Falta la BIOS de PS1. Agrégala en Ajustes → BIOS (ahí mismo hay una guía).".into());
             }
-            if let Some(cfg_file) = bios::retroarch_append_cfg(&state.dir, exe_dir, &netplay::cfg_lines(online))? {
+            let mut extra = netplay::cfg_lines(online);
+            if let Some(m) = d.settings.pad_map.get("retroarch_psx") {
+                controls::apply_map("retroarch_psx", &controls::full_map("retroarch_psx", Some(m)), None, None, &state.dir)?;
+                let dir = controls::retroarch_remap_dir(&state.dir).display().to_string().replace('\\', "/");
+                extra.push(format!("input_remapping_directory = \"{dir}\""));
+                extra.push("auto_remaps_enable = \"true\"".into());
+            }
+            if let Some(cfg_file) = bios::retroarch_append_cfg(&state.dir, exe_dir, &extra)? {
                 args.insert(res.prefix.len(), format!("--appendconfig={}", cfg_file.display()));
             }
             // Las opciones de red van antes de la ruta del juego.
@@ -285,7 +292,7 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
             if let Some(home) = bios::pcsx2_home(exe_dir, flatpak) {
                 bios::prepare_pcsx2(&state.dir, &home)?;
                 if user_map.is_some() {
-                    controls::apply_map("pcsx2", &controls::full_map("pcsx2", user_map), Some(&home), None)?;
+                    controls::apply_map("pcsx2", &controls::full_map("pcsx2", user_map), Some(&home), None, &state.dir)?;
                 } else if has_pad {
                     controls::pcsx2(&home)?;
                 }
@@ -293,7 +300,7 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
         }
         if def.key == "dolphin" {
             if user_map.is_some() {
-                controls::apply_map("dolphin", &controls::full_map("dolphin", user_map), None, exe_dir)?;
+                controls::apply_map("dolphin", &controls::full_map("dolphin", user_map), None, exe_dir, &state.dir)?;
             } else if has_pad {
                 controls::dolphin(exe_dir)?;
             }
@@ -537,6 +544,10 @@ fn pad_map_set(state: State<AppState>, emu: String, map: std::collections::BTree
     let mut d = state.data.lock().unwrap();
     if map.is_empty() {
         d.settings.pad_map.remove(&emu);
+        if emu == "retroarch_psx" {
+            let _ = std::fs::remove_file(controls::retroarch_remap_file(&state.dir));
+            return state.save(&d);
+        }
     } else {
         d.settings.pad_map.insert(emu.clone(), map);
     }
@@ -545,7 +556,7 @@ fn pad_map_set(state: State<AppState>, emu: String, map: std::collections::BTree
         if let Some(res) = emulators::resolve(def, &cfg, &state.emu_dirs) {
             let (fp, dir) = emu_dirs_of(&res);
             let home = if emu == "pcsx2" { bios::pcsx2_home(dir.as_deref(), fp) } else { None };
-            controls::apply_map(&emu, &full, home.as_deref(), dir.as_deref())?;
+            controls::apply_map(&emu, &full, home.as_deref(), dir.as_deref(), &state.dir)?;
         }
     }
     state.save(&d)

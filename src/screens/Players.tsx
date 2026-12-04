@@ -70,7 +70,7 @@ export function Players({ pads, lastPress }: { pads: PadInfo[]; lastPress: Recor
             <div key={c.key} className="emu-ctl">
               <div className="emu-name"><b>{c.name}</b><span className="muted small">{c.consoles}</span></div>
               <span className={`ctl-state ${kind}`}>{label}</span>
-              {c.found && (c.key === "pcsx2" || (c.key === "dolphin" && app.snap.platform === "windows")) && (
+              {c.found && (c.key === "pcsx2" || c.key === "retroarch_psx" || (c.key === "dolphin" && app.snap.platform === "windows")) && (
                 <button className="chip" onClick={() => setMapping(c)}>{t("Asignar botones")}</button>
               )}
               {c.found && <button className="chip" onClick={() => openEmu(c)}>{t("Abrir emulador")}</button>}

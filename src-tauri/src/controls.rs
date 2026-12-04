@@ -234,6 +234,13 @@ pub fn targets(emu: &str) -> &'static [(&'static str, &'static str)] {
             ("Select", "Back"), ("Start", "Start"), ("Analog", "Guide"),
             ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
         ],
+        // PS1 en RetroArch (Beetle PSX HW).
+        "retroarch_psx" => &[
+            ("Cross", "A"), ("Circle", "B"), ("Square", "X"), ("Triangle", "Y"),
+            ("L1", "LB"), ("R1", "RB"), ("L2", "LT"), ("R2", "RT"), ("L3", "LS"), ("R3", "RS"),
+            ("Select", "Back"), ("Start", "Start"),
+            ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
+        ],
         "dolphin" => &[
             ("A", "A"), ("B", "B"), ("X", "X"), ("Y", "Y"), ("Z", "RB"), ("Start", "Start"),
             ("L", "LT"), ("R", "RT"), ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
@@ -262,6 +269,55 @@ fn dolphin_name(raw: &str) -> Option<&'static str> {
         "Up" => "Pad N", "Down" => "Pad S", "Left" => "Pad W", "Right" => "Pad E",
         _ => return None,
     })
+}
+
+// RetroArch no asigna botones físicos: remapea su control virtual (RetroPad). Los perfiles de control
+// (autoconfig) ya ponen cada botón físico en su lugar del RetroPad; el archivo de remapeo (.rmp) dice
+// qué botón del RetroPad recibe el núcleo cuando se presiona cada uno: `input_player1_btn_<origen> = "<destino>"`.
+
+/// Botones del RetroPad en el orden de RetroArch (sus números son la posición en esta lista).
+const RETROPAD: [&str; 16] = ["b", "y", "select", "start", "up", "down", "left", "right", "a", "x", "l", "r", "l2", "r2", "l3", "r3"];
+
+/// Botón físico (estilo Xbox) → botón del RetroPad donde lo pone el perfil de control.
+fn retropad_of_raw(raw: &str) -> Option<usize> {
+    Some(match raw {
+        "A" => 0, "X" => 1, "Back" => 2, "Start" => 3, "Up" => 4, "Down" => 5, "Left" => 6, "Right" => 7,
+        "B" => 8, "Y" => 9, "LB" => 10, "RB" => 11, "LT" => 12, "RT" => 13, "LS" => 14, "RS" => 15,
+        _ => return None,
+    })
+}
+
+/// Botón de PS1 → botón del RetroPad que espera Beetle PSX (✕ = B, ○ = A, □ = Y, △ = X).
+fn retropad_of_psx(target: &str) -> Option<usize> {
+    Some(match target {
+        "Cross" => 0, "Square" => 1, "Select" => 2, "Start" => 3, "Up" => 4, "Down" => 5, "Left" => 6, "Right" => 7,
+        "Circle" => 8, "Triangle" => 9, "L1" => 10, "R1" => 11, "L2" => 12, "R2" => 13, "L3" => 14, "R3" => 15,
+        _ => return None,
+    })
+}
+
+/// Contenido del archivo de remapeo de RetroArch para el jugador 1.
+pub fn retroarch_rmp(map: &[(String, String)]) -> String {
+    // Se empieza sin cambios (cada botón a sí mismo) y se aplica lo asignado.
+    let mut ids: [usize; 16] = std::array::from_fn(|i| i);
+    for (target, raw) in map {
+        if let (Some(src), Some(dst)) = (retropad_of_raw(raw), retropad_of_psx(target)) {
+            ids[src] = dst;
+        }
+    }
+    RETROPAD.iter().enumerate().map(|(i, name)| format!("input_player1_btn_{name} = \"{}\"\n", ids[i])).collect()
+}
+
+/// Carpeta de remapeos de RetroArch que maneja Retro Box.
+pub fn retroarch_remap_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("retroarch-remaps")
+}
+
+/// Nombre del núcleo de PS1 tal como RetroArch nombra su carpeta y archivo de remapeo.
+const PSX_CORE_NAME: &str = "Beetle PSX HW";
+
+pub fn retroarch_remap_file(data_dir: &Path) -> PathBuf {
+    retroarch_remap_dir(data_dir).join(PSX_CORE_NAME).join(format!("{PSX_CORE_NAME}.rmp"))
 }
 
 /// La asignación completa (la del usuario encima de la de fábrica).
@@ -338,8 +394,13 @@ D-Pad/Up = `{}`\nD-Pad/Down = `{}`\nD-Pad/Left = `{}`\nD-Pad/Right = `{}`\nRumbl
 }
 
 /// Escribe la asignación del usuario en el emulador. `home`: carpeta de PCSX2; `exe_dir`: la de Dolphin.
-pub fn apply_map(emu: &str, map: &[(String, String)], pcsx2_home: Option<&Path>, exe_dir: Option<&Path>) -> Result<(), String> {
+pub fn apply_map(emu: &str, map: &[(String, String)], pcsx2_home: Option<&Path>, exe_dir: Option<&Path>, data_dir: &Path) -> Result<(), String> {
     match emu {
+        "retroarch_psx" => {
+            let f = retroarch_remap_file(data_dir);
+            std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+            std::fs::write(&f, retroarch_rmp(map)).map_err(|e| format!("No se pudo guardar el remapeo de RetroArch: {e}"))
+        }
         "pcsx2" => {
             let Some(home) = pcsx2_home else { return Ok(()) };
             let ini = home.join("inis").join("PCSX2.ini");
@@ -403,6 +464,22 @@ mod tests {
         assert!(d.contains("Buttons/Z = `Shoulder L`"));
         assert!(d.contains("Triggers/L-Analog = `Trigger L`"));
         assert!(d.contains("[GCPad2]"));
+    }
+
+    #[test]
+    fn retroarch_remap() {
+        // De fábrica: cada botón a sí mismo.
+        let def = retroarch_rmp(&full_map("retroarch_psx", None));
+        assert!(def.contains("input_player1_btn_b = \"0\""));
+        assert!(def.contains("input_player1_btn_a = \"8\""));
+        assert_eq!(def.lines().count(), 16);
+        // ✕ en el botón B (este) y ○ en el A (sur): se intercambian.
+        let mut user = std::collections::BTreeMap::new();
+        user.insert("Cross".to_string(), "B".to_string());
+        user.insert("Circle".to_string(), "A".to_string());
+        let r = retroarch_rmp(&full_map("retroarch_psx", Some(&user)));
+        assert!(r.contains("input_player1_btn_a = \"0\""), "{r}");
+        assert!(r.contains("input_player1_btn_b = \"8\""), "{r}");
     }
 
     #[test]

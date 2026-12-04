@@ -16,7 +16,7 @@ const TARGET_LABEL: Record<string, string> = {
   Up: "↑", Down: "↓", Left: "←", Right: "→",
 };
 
-/** Asignar los botones del control a los de la consola en un emulador (PCSX2; Dolphin en Windows). */
+/** Asignar los botones del control a los de la consola en un emulador (PCSX2, RetroArch para PS1 y Dolphin en Windows). */
 export function PadMapper({ emu, name, onClose }: { emu: string; name: string; onClose: () => void }) {
   const app = useApp();
   const [map, setMap] = useState<[string, string][] | null>(null);

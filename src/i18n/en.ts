@@ -479,6 +479,6 @@ export const EN: Record<string, string> = {
   "Jugar en línea": "Play online",
   "JUGAR EN LÍNEA": "PLAY ONLINE",
   "Juega en línea: en PS1 crea una partida con código y tu amigo se une escribiéndolo; guías para GameCube/Wii, PSP, NES/SNES y DS.": "Play online: on PS1, host a game with a code and your friend joins by typing it; guides for GameCube/Wii, PSP, NES/SNES and DS.",
-  "Asigna los botones del control para PCSX2 (y Dolphin en Windows) desde Jugadores y controles.": "Map controller buttons for PCSX2 (and Dolphin on Windows) from Players & controllers.",
+  "Asigna los botones del control para PS1 (RetroArch), PS2 (PCSX2) y GameCube (Dolphin en Windows) desde Jugadores y controles.": "Map controller buttons for PS1 (RetroArch), PS2 (PCSX2) and GameCube (Dolphin on Windows) from Players & controllers.",
   "Botón \"Atrás\" y flechas para pasar al juego anterior o siguiente (también con LB/RB).": "\"Back\" button and arrows to go to the previous or next game (also with LB/RB).",
 };
