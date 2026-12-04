@@ -51,8 +51,10 @@ export function GameScreen() {
     }
   };
 
+  const [backBusy, setBackBusy] = useState(false);
   const fetchBack = async () => {
     if (!gameId) return;
+    setBackBusy(true);
     try {
       const g = await api.downloadBack(gameId);
       bustImage(g.back);
@@ -61,6 +63,8 @@ export function GameScreen() {
       app.toast(t("Contraportada guardada"));
     } catch (e) {
       app.toast(String(e));
+    } finally {
+      setBackBusy(false);
     }
   };
 
@@ -182,7 +186,7 @@ export function GameScreen() {
           <img className="viewer-img" src={fileUrl(shot) ?? undefined} alt="" />
         </div>
       )}
-      {viewer && <CoverViewer front={g.cover} back={g.back} start={viewer} title={g.title} onClose={() => setViewer(null)} />}
+      {viewer && <CoverViewer id={g.id} fmt={fmt} front={g.cover} back={g.back} start={viewer} title={g.title} onClose={() => setViewer(null)} />}
       {picker && <CoverPicker game={g} onClose={() => setPicker(false)} />}
 
       {optsOpen && (
@@ -203,7 +207,7 @@ export function GameScreen() {
             <h4>{t("Contraportada")}</h4>
             <div className="row wrap">
               <button className="chip" onClick={() => pick("back")}>{t("Elegir contraportada")}</button>
-              {app.snap.data.meta?.[g.id]?.back && <button className="chip" onClick={fetchBack}>{t("Descargar de LaunchBox")}</button>}
+              {!g.back && <button className="chip" disabled={backBusy} onClick={fetchBack}>{backBusy ? t("Buscando…") : t("Descargar de LaunchBox")}</button>}
               {g.back && <button className="chip" onClick={() => setImage("back", null)}>{t("Quitar")}</button>}
             </div>
           </div>

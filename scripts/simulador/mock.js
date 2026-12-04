@@ -1,6 +1,6 @@
 // Simula el backend de Tauri para ver la interfaz en un navegador normal (npm run simulador).
 // Parámetros en la URL (#a=b&c=d):
-//   s=pantalla  settings · game · journal · profile · players · consoles · guide · power · filters · picker · viewer
+//   s=pantalla  settings · game · options · journal · profile · players · consoles · guide · power · filters · picker · viewer · box3d
 //   l=en (inglés) · t=light (tema claro) · pads=0 (sin control) · new=1 (aviso de novedades) · long=1 (reciente con nombre largo)
 //   g=gXX (juego a abrir con s=game) · shots=ruta1|ruta2 (imágenes para el carrusel)
 (function () {
@@ -56,7 +56,8 @@
     if (s === "power") click(".rails.right .rail:nth-child(2)");
     if (s === "filters") setTimeout(() => click(".toolbar .chip", en ? "Filters" : "Filtros"), 200);
     if (s === "picker") { click('[data-game-id="g00"]'); setTimeout(() => click(".opt-group .chip", en ? "Search online" : "Buscar en internet"), 400); }
-    if (s === "viewer") { click('[data-game-id="g00"]'); setTimeout(() => document.querySelector(".flip-stage")?.click(), 600); }
+    if (s === "viewer" || s === "box3d") { click('[data-game-id="g00"]'); setTimeout(() => document.querySelector(".flip-stage")?.click(), 600); }
+    if (s === "box3d") setTimeout(() => click(".viewer-bar .chip", "3D"), 1000);
   };
   // Sin animaciones si se pide (#quieto=1): las capturas salen con el estado final.
   if (params.get("quieto")) {

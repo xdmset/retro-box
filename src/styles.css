@@ -498,12 +498,12 @@ p code, .small code { display: inline; padding: 1px 6px; border-radius: 5px; whi
 .status-chip.on .dot { opacity: 1; box-shadow: 0 0 8px var(--st); }
 .warn-chip { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 6px; background: rgba(255,181,71,.15); color: #e89b1e; }
 
-.carousel { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 340px; border-radius: 14px; overflow: hidden; background: var(--s2); flex-shrink: 0; }
+.carousel { position: relative; width: 100%; height: clamp(170px, 24vh, 280px); border-radius: 14px; overflow: hidden; flex-shrink: 0; }
 .carousel.loading { background: linear-gradient(100deg, var(--s2) 30%, color-mix(in srgb, var(--s2) 60%, var(--tx) 8%) 50%, var(--s2) 70%) 0 0 / 300% 100%; animation: skeleton 1.4s linear infinite; }
 @keyframes skeleton { to { background-position: -300% 0; } }
-.carousel-track { position: absolute; inset: 0; }
-.carousel-track img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; transform: scale(1.04); transition: opacity .8s ease, transform 5.5s ease-out; cursor: zoom-in; }
-.carousel-track img.on { opacity: 1; transform: scale(1); }
+.carousel-track { position: absolute; top: 0; bottom: 0; left: 0; display: flex; gap: 10px; transition: transform .9s cubic-bezier(.65,0,.35,1); }
+.carousel-track img { height: 100%; width: auto; flex-shrink: 0; border-radius: 12px; object-fit: cover; cursor: zoom-in; background: var(--s2); transition: filter .2s; }
+.carousel-track img:hover { filter: brightness(1.08); }
 .carousel-arr { position: absolute; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; opacity: 0; transition: opacity .2s, background .2s; }
 .carousel:hover .carousel-arr, .carousel-arr:focus-visible, .pad-mode .carousel-arr:focus { opacity: 1; }
 .carousel-arr:hover { background: rgba(0,0,0,.8); }
@@ -547,3 +547,22 @@ p code, .small code { display: inline; padding: 1px 6px; border-radius: 5px; whi
 .hist-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 8px 6px; border-radius: 10px; text-align: left; border-top: 1px solid var(--ln); }
 .hist-row:hover, .pad-mode .hist-row:focus { background: var(--s2); }
 .hist-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Barras de scroll con el estilo de la app en todos lados ---------- */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--ln); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: var(--acc); background-clip: padding-box; }
+.path-inline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Caja 3D ---------- */
+.box3d-stage { perspective: 1600px; padding: 40px 80px 60px; cursor: grab; touch-action: none; user-select: none; display: grid; place-items: center; position: relative; animation: viewerIn .4s cubic-bezier(.16,1,.3,1) both; }
+.box3d-stage:active { cursor: grabbing; }
+.box3d { position: relative; transform-style: preserve-3d; }
+.box3d-face { position: absolute; top: 0; left: 0; overflow: hidden; backface-visibility: hidden; display: grid; place-items: center; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.box3d-face img { width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.box3d-face::after { content: ""; position: absolute; inset: 0; background: linear-gradient(125deg, rgba(255,255,255,.18), transparent 40%); pointer-events: none; }
+.box3d-spine span { writing-mode: vertical-rl; transform: rotate(180deg); font-family: "Chakra Petch", sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 92%; text-transform: uppercase; }
+.box3d-noback { padding: 20px; text-align: center; font-family: "Chakra Petch", sans-serif; font-weight: 700; font-size: 22px; color: #fff; opacity: .8; }
+.box3d-shadow { position: absolute; bottom: 22px; height: 26px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(0,0,0,.6), transparent 70%); filter: blur(4px); pointer-events: none; }
+.viewer-hint { margin: 0; color: #aaa; font-size: 13px; }

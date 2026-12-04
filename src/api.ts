@@ -37,6 +37,7 @@ export const api = {
   saveTranslations: (items: Record<string, string>) => invoke<void>("save_translations", { items }),
   setGameUser: (id: string, rating: number, status: GameStatus) => invoke<UserGame>("set_game_user", { id, rating, status }),
   gameImages: (id: string) => invoke<string[]>("game_images", { id }),
+  downloadMissingBacks: () => invoke<{ done: number; total: number; found: number; errors: string[] }>("download_missing_backs"),
   downloadBack: (id: string) => invoke<Game>("download_back", { id }),
   pads: () => invoke<{ id: number; name: string; guid: string }[]>("get_pads"),
   quit: () => invoke<void>("quit_app"),

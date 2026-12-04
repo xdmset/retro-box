@@ -44,6 +44,7 @@ Frontend (`src/`):
 - `nav.ts`: navegación espacial por foco, modo control (`body.pad-mode`), sonidos con Web Audio.
 - `components/Cover.tsx`: con portada real, la caja toma la proporción de la imagen y la muestra completa (sin franjas encima: tapaban el logo de consola y el ESRB). Sin portada, arte generado con el formato de cada consola (franja superior, lomo, franja inferior, marco N64, cartucho NES).
 - `components/Meta.tsx`, `components/Updates.tsx`, `components/Bios.tsx`: metadatos (ficha del juego + Ajustes), aviso/sección de actualizaciones, BIOS y su guía.
+- `components/Box3D.tsx`: caja del juego en 3D (frente, contraportada, lomo, cantos; grosor por consola) dentro del visor de carátulas (`CoverViewer`). `GameUser.tsx`: estrellas, estado y carrusel (tira de imágenes a su proporción natural).
 - `components/Keyboard.tsx`: teclado en pantalla (A escribe, B borra, X espacio, Y mayús, Start acepta, Select cancela).
 - `screens/`: Library (es la pantalla de inicio), Journal (Diario), Game, Settings, Profile, Players, Consoles.
 
@@ -59,10 +60,11 @@ Frontend (`src/`):
 
 ## Pendiente / ideas
 
-- Contraportadas desde internet: libretro solo tiene frentes. Opción acordada como mejor: TheGamesDB (requiere API key gratuita del usuario; poner campo en Ajustes y buscar `boxart` lado `back`). Alternativa: ScreenScraper (credenciales de desarrollador + cuenta).
 - Probar con emuladores reales los argumentos de Mesen 2/MesenCE, ares y melonDS (no verificados contra cada versión).
 - Mesen 2 continúa como MesenCE; revisar nombre del ejecutable si cambia.
 - Probar navegación con un control físico (solo se probó con teclado).
-- Revisión visual: `npm run simulador` + `scripts/simulador/revisar.mjs` (Playwright instalado aparte; ver el encabezado del script).
+- Revisión visual: `npm run simulador` + `scripts/simulador/revisar.mjs` (Playwright instalado aparte, p. ej. en `~/.cache/retrobox-dev/pw`; ver el encabezado del script).
+- Asignar botones del control desde Retro Box: viable para PCSX2 (`[Pad1]`), Dolphin en Windows (`XInput/0/Gamepad`) y RetroArch (`input_player1_*`); mGBA, melonDS y ares usan índices/GUID crudos de SDL que gilrs no da (habría que usar SDL en el backend).
+- No implementar descarga de ROMs desde sitios de terceros (derechos de autor); el usuario lo pidió (vimm.net) y se rechazó.
 - Firma de código para distribuir el instalador en Windows sin advertencias.
 - Probar el instalador con emuladores incluidos en Windows (el script `scripts/fetch-emulators.mjs` solo se probó en Linux) y revisar si Mesen 2 en Windows pide el runtime de .NET.

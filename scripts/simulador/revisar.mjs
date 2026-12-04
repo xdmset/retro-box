@@ -29,7 +29,7 @@ for (const size of sizes) {
         if (cs.display === "none" || cs.visibility === "hidden" || el.closest("svg") || el.classList.contains("sr") || el.closest(".marquee")) continue;
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height) continue;
-        if (r.right > innerWidth + 1 && !el.closest(".recent-row, .sys-chips, .jrow, .jrow-wrap, [class*=scroll], .grid, .console-grid")) res.push(`sale de la ventana: ${name(el)}`);
+        if (r.right > innerWidth + 1 && !el.closest(".recent-row, .sys-chips, .jrow, .jrow-wrap, [class*=scroll], .grid, .console-grid, .carousel")) res.push(`sale de la ventana: ${name(el)}`);
         const card = el.parentElement?.closest(".card-s, .dialog, .side-panel, .pad-card, .emu, .console, .pill.status, .hints, .topnav, .clock, .update-banner, .kpi");
         if (card) { const c = card.getBoundingClientRect(); if (r.right > c.right + 2 || r.left < c.left - 2) res.push(`se sale de ${name(card).split(" ")[0]}: ${name(el)}`); }
         if (!(cs.writingMode.startsWith("vertical") || el.closest(".cover-title, .guide-body, p, .boot, .changes"))) for (const n of el.childNodes) {

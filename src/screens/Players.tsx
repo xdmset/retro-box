@@ -68,7 +68,7 @@ export function Players({ pads, lastPress }: { pads: PadInfo[]; lastPress: Recor
             <div key={c.key} className="emu-ctl">
               <div className="emu-name"><b>{c.name}</b><span className="muted small">{c.consoles}</span></div>
               <span className={`ctl-state ${kind}`}>{label}</span>
-              {c.found && c.mode === "manual" && <button className="chip" onClick={() => openEmu(c)}>{t("Abrir emulador")}</button>}
+              {c.found && <button className="chip" onClick={() => openEmu(c)}>{t("Abrir emulador")}</button>}
             </div>
           );
         })}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api, fileUrl } from "../api";
 import { t, tk } from "../i18n";
 import { useApp } from "../state";
@@ -94,11 +94,15 @@ export function StatusPicker({ id }: { id: string }) {
   );
 }
 
-/** Carrusel de imágenes del juego (capturas, pantalla de título, fondo) que rota solo cada 5 s. */
+/** Carrusel de imágenes del juego (capturas, pantalla de título, fondo): una tira con cada imagen a su
+ *  proporción natural (sin franjas negras), varias a la vez si caben, que avanza sola cada 5 s. */
 export function ShotCarousel({ id, onOpen }: { id: string; onOpen?: (src: string) => void }) {
   const [imgs, setImgs] = useState<string[] | null>(null);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [shift, setShift] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setImgs(null);
     setI(0);
@@ -106,27 +110,48 @@ export function ShotCarousel({ id, onOpen }: { id: string; onOpen?: (src: string
     api.gameImages(id).then((l) => { if (alive) setImgs(l); }).catch(() => { if (alive) setImgs([]); });
     return () => { alive = false; };
   }, [id]);
+  // Cuántas posiciones hay: hasta que la última imagen queda pegada al borde derecho.
+  const [stops, setStops] = useState<number[]>([0]);
+  const measure = () => {
+    const b = box.current, tr = track.current;
+    if (!b || !tr) return;
+    const max = Math.max(0, tr.scrollWidth - b.clientWidth);
+    const s: number[] = [];
+    for (const el of Array.from(tr.children) as HTMLElement[]) {
+      const x = Math.min(el.offsetLeft, max);
+      if (!s.length || x > s[s.length - 1] + 2) s.push(x);
+      if (x >= max) break;
+    }
+    setStops(s.length ? s : [0]);
+  };
+  useLayoutEffect(() => {
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (box.current) ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [imgs]);
+  useEffect(() => { setShift(stops[Math.min(i, stops.length - 1)] ?? 0); }, [i, stops]);
   useEffect(() => {
-    if (!imgs || imgs.length < 2 || paused) return;
-    const timer = window.setInterval(() => setI((x) => (x + 1) % imgs.length), 5000);
+    if (stops.length < 2 || paused) return;
+    const timer = window.setInterval(() => setI((x) => (x + 1) % stops.length), 5000);
     return () => window.clearInterval(timer);
-  }, [imgs, paused]);
+  }, [stops, paused]);
   if (imgs === null) return <div className="carousel loading" aria-hidden="true" />;
   if (!imgs.length) return null;
-  const go = (d: number) => setI((x) => (x + d + imgs.length) % imgs.length);
+  const go = (d: number) => setI((x) => (x + d + stops.length) % stops.length);
   return (
-    <div className="carousel" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} aria-roledescription="carousel">
-      <div className="carousel-track">
-        {imgs.map((src, k) => (
-          <img key={src} src={fileUrl(src) ?? undefined} alt="" className={k === i ? "on" : ""} onClick={() => onOpen?.(src)} draggable={false} />
+    <div ref={box} className="carousel" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} aria-roledescription="carousel">
+      <div ref={track} className="carousel-track" style={{ transform: `translateX(-${shift}px)` }}>
+        {imgs.map((src) => (
+          <img key={src} src={fileUrl(src) ?? undefined} alt="" onLoad={measure} onClick={() => onOpen?.(src)} draggable={false} />
         ))}
       </div>
-      {imgs.length > 1 && (
+      {stops.length > 1 && (
         <>
           <button className="carousel-arr left" aria-label={t("Imagen anterior")} onClick={() => go(-1)}><IconLeft size={18} /></button>
           <button className="carousel-arr right" aria-label={t("Imagen siguiente")} onClick={() => go(1)}><IconRight size={18} /></button>
           <div className="carousel-dots">
-            {imgs.map((src, k) => <span key={src} className={k === i ? "on" : ""} />)}
+            {stops.map((x, k) => <span key={x} className={k === i % stops.length ? "on" : ""} />)}
           </div>
         </>
       )}

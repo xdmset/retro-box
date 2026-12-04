@@ -5,7 +5,7 @@ import { UpdateBanner, WhatsNew } from "./components/Updates";
 import { blip, focusFirst, move, setPadMode, type Dir } from "./nav";
 import { useApp } from "./state";
 import { locale, t } from "./i18n";
-import { IconGear, IconHome, IconMoon, IconPad, IconPeople, IconPower, IconSun } from "./components/Icons";
+import { IconConsole, IconGear, IconHome, IconMoon, IconPad, IconPower, IconSun } from "./components/Icons";
 import { Library } from "./screens/Library";
 import { Journal } from "./screens/Journal";
 import { GameScreen } from "./screens/Game";
@@ -236,12 +236,11 @@ export default function App() {
         <button className={`${rail("profile")} avatar-rail`} aria-label={t("Perfil")} onClick={() => go("profile")}>
           {photo ? <img src={photo} alt="" /> : <span className="p1" style={{ color: PROFILE_COLORS[snap.data.profile.color] ?? "#E89B1E" }}>P1</span>}
         </button>
-        <button className={rail("settings")} aria-label={t("Ajustes")} onClick={() => go("settings")}><IconGear size={26} /></button>
       </div>
       <div className="rails right">
-        <button className={rail("consoles")} aria-label={t("Consolas")} style={{ color: "var(--acc)" }} onClick={() => go("consoles")}><IconPad size={28} /></button>
+        <button className={rail("consoles")} aria-label={t("Consolas")} style={{ color: "var(--acc)" }} onClick={() => go("consoles")}><IconConsole size={28} /></button>
         <button className="rail" aria-label={t("Salir")} onClick={() => app.setPowerOpen(true)}><IconPower size={26} /></button>
-        <button className={rail("players")} aria-label={t("Jugadores")} style={{ color: "#2FBF71" }} onClick={() => go("players")}><IconPeople size={28} /></button>
+        <button className={rail("players")} aria-label={t("Jugadores")} style={{ color: "#2FBF71" }} onClick={() => go("players")}><IconPad size={28} /></button>
       </div>
 
       <main key={screen} className="screen">

@@ -5,7 +5,8 @@ import { useApp } from "../state";
 import { t } from "../i18n";
 import { Cover, fitHeight, HeroCover } from "../components/Cover";
 import { IconFolder, IconGrid, IconHeart, IconLeft, IconList, IconRight, IconSearch } from "../components/Icons";
-import type { Game } from "../types";
+import type { Game, GameStatus } from "../types";
+import { STATUSES } from "../components/GameUser";
 import { genresEs } from "../components/Meta";
 import { Marquee } from "../components/Marquee";
 
@@ -41,6 +42,7 @@ export function Library() {
   const [favOnly, setFavOnly] = useState(false);
   const [genre, setGenre] = useState<string | null>(null);
   const [decade, setDecade] = useState<number | null>(null);
+  const [status, setStatus] = useState<GameStatus | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const meta = snap.data.meta ?? {};
   const year = (g: Game) => parseInt(meta[g.id]?.release?.slice(0, 4) ?? "", 10) || 0;
@@ -90,12 +92,15 @@ export function Library() {
       decades: [...dec.entries()].sort((a, b) => a[0] - b[0]),
     };
   }, [games, meta]);
-  const activeFilters = (genre ? 1 : 0) + (decade ? 1 : 0);
+  const activeFilters = (genre ? 1 : 0) + (decade ? 1 : 0) + (status ? 1 : 0);
+  const user = snap.data.user ?? {};
+  const statusCount = (k: GameStatus) => games.filter((g) => (user[g.id]?.status ?? "") === k).length;
 
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
     let l = games.filter((g) => (!app.sysFilter || g.system === app.sysFilter) && (!favOnly || app.isFav(g.id)) && (!ql || g.title.toLowerCase().includes(ql) || (app.sys(g.system)?.label.toLowerCase().includes(ql) ?? false))
-      && (!genre || genresOf(g).includes(genre)) && (!decade || Math.floor(year(g) / 10) * 10 === decade));
+      && (!genre || genresOf(g).includes(genre)) && (!decade || Math.floor(year(g) / 10) * 10 === decade)
+      && (!status || (user[g.id]?.status ?? "") === status));
     if (sort === "az") l = [...l].sort((a, b) => a.title.localeCompare(b.title, "es"));
     if (sort === "rec") l = [...l].sort((a, b) => last(b) - last(a));
     if (sort === "mas") l = [...l].sort((a, b) => secs(b) - secs(a));
@@ -103,7 +108,7 @@ export function Library() {
     // Por fecha de salida, de la más antigua a la más nueva; los que no tienen fecha van al final.
     if (sort === "rel") l = [...l].sort((a, b) => (meta[a.id]?.release || "9999").localeCompare(meta[b.id]?.release || "9999"));
     return l;
-  }, [games, q, sort, favOnly, app.sysFilter, snap.data.favorites, stats, genre, decade, meta]);
+  }, [games, q, sort, favOnly, app.sysFilter, snap.data.favorites, stats, genre, decade, meta, status, user]);
 
   if (!snap.data.settings.rom_dirs.length) {
     return (
@@ -181,6 +186,20 @@ export function Library() {
 
       {filtersOpen && (
         <div className="pill filters">
+          <div className="filter-group">
+            <span className="muted small">{t("Estado")}</span>
+            <div className="filter-chips">
+              <button className={`chip${!status ? " on" : ""}`} onClick={() => setStatus(null)}>{t("Todos")}</button>
+              {STATUSES.map((st) => {
+                const n = statusCount(st.key);
+                return n ? (
+                  <button key={st.key} className={`chip status-chip${status === st.key ? " on" : ""}`} style={{ "--st": st.color } as React.CSSProperties} onClick={() => setStatus(status === st.key ? null : st.key)}>
+                    <span className="dot" />{t(st.label)} <small>{n}</small>
+                  </button>
+                ) : null;
+              })}
+            </div>
+          </div>
           {!facets.genres.length && !facets.decades.length ? (
             <p className="muted small">{t("Para filtrar por género y fecha de salida, primero descarga los metadatos en Ajustes → Metadatos.")}</p>
           ) : (
@@ -203,7 +222,7 @@ export function Library() {
                   ))}
                 </div>
               </div>
-              {activeFilters > 0 && <button className="chip" onClick={() => { setGenre(null); setDecade(null); }}>{t("Quitar filtros")}</button>}
+              {activeFilters > 0 && <button className="chip" onClick={() => { setGenre(null); setDecade(null); setStatus(null); }}>{t("Quitar filtros")}</button>}
             </>
           )}
         </div>

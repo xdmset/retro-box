@@ -377,10 +377,34 @@ async fn game_images(state: State<'_, AppState>, id: String) -> Result<Vec<Strin
     Ok(metadata::local_images(&state.dir, &files).await)
 }
 
-/// Descarga la contraportada de LaunchBox y la usa como contraportada del juego.
-#[tauri::command]
-async fn download_back(state: State<'_, AppState>, id: String) -> Result<Game, String> {
-    let file = state.data.lock().unwrap().meta.get(&id).and_then(metadata::back_file).ok_or("No hay contraportada en LaunchBox para este juego.")?;
+/// Se asegura de tener los metadatos de LaunchBox para estos juegos: si falta la base, la descarga
+/// (avisando el avance con "meta-progress") y asigna los metadatos a los juegos que no los tengan.
+async fn ensure_meta(app: &AppHandle, state: &AppState, ids: &[String]) -> Result<(), String> {
+    let missing: Vec<Game> = {
+        let d = state.data.lock().unwrap();
+        d.library.iter().filter(|g| ids.contains(&g.id) && !d.meta.contains_key(&g.id)).cloned().collect()
+    };
+    if missing.is_empty() {
+        return Ok(());
+    }
+    if !metadata::has_index(&state.dir) {
+        let app2 = app.clone();
+        metadata::download(&state.dir, move |stage, done, total| {
+            let _ = app2.emit("meta-progress", MetaProgress { stage: stage.into(), done, total });
+        })
+        .await?;
+    }
+    let dir = state.dir.clone();
+    let all = state.data.lock().unwrap().library.clone();
+    let found = tauri::async_runtime::spawn_blocking(move || metadata::match_games(&dir, &all)).await.map_err(|e| e.to_string())??;
+    let mut d = state.data.lock().unwrap();
+    d.meta = found.into_iter().collect();
+    state.save(&d)
+}
+
+/// Descarga la contraportada de LaunchBox de un juego (bajando los metadatos antes si hacen falta).
+async fn fetch_back(state: &AppState, id: &str) -> Result<Game, String> {
+    let file = state.data.lock().unwrap().meta.get(id).and_then(metadata::back_file).ok_or("No hay contraportada en LaunchBox para este juego.")?;
     let local = metadata::local_images(&state.dir, &[file]).await;
     let path = local.first().ok_or("No se pudo descargar la contraportada. Revisa tu conexión.")?;
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -393,6 +417,36 @@ async fn download_back(state: State<'_, AppState>, id: String) -> Result<Game, S
     let updated = game.clone();
     state.save(&d)?;
     Ok(updated)
+}
+
+/// Descarga la contraportada de LaunchBox y la usa como contraportada del juego.
+#[tauri::command]
+async fn download_back(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<Game, String> {
+    ensure_meta(&app, &state, std::slice::from_ref(&id)).await?;
+    fetch_back(&state, &id).await
+}
+
+/// Contraportadas que falten (de LaunchBox). `back-progress` informa el avance.
+#[tauri::command]
+async fn download_missing_backs(app: AppHandle, state: State<'_, AppState>) -> Result<CoverSummary, String> {
+    let ids: Vec<String> = state.data.lock().unwrap().library.iter().filter(|g| g.back.is_none()).map(|g| g.id.clone()).collect();
+    if ids.is_empty() {
+        return Ok(CoverSummary { done: 0, total: 0, found: 0, errors: vec![] });
+    }
+    ensure_meta(&app, &state, &ids).await?;
+    let with_back: Vec<String> = {
+        let d = state.data.lock().unwrap();
+        ids.iter().filter(|id| d.meta.get(*id).and_then(metadata::back_file).is_some()).cloned().collect()
+    };
+    let total = ids.len();
+    let mut found = 0;
+    for (k, id) in with_back.iter().enumerate() {
+        if fetch_back(&state, id).await.is_ok() {
+            found += 1;
+        }
+        let _ = app.emit("covers-progress", CoverProgress { done: k + 1, total: with_back.len(), found });
+    }
+    Ok(CoverSummary { done: total, total, found, errors: vec![] })
 }
 
 /// Carpeta de datos de PCSX2 y carpeta del ejecutable (None si es Flatpak), según dónde se encontró.
@@ -759,6 +813,7 @@ pub fn run() {
             set_game_user,
             game_images,
             download_back,
+            download_missing_backs,
             translator_status,
             download_translator,
             translator_file,

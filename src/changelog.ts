@@ -4,6 +4,19 @@ import { tk } from "./i18n";
 // al mostrarse; su inglés va en i18n/en.ts. La más nueva va primero.
 export const CHANGELOG: { version: string; items: string[] }[] = [
   {
+    version: "0.1.7",
+    items: [
+      tk("Mira la caja de tus juegos en 3D: presiona la carátula y elige \"Caja 3D\"."),
+      tk("El carrusel muestra las imágenes completas, sin franjas negras."),
+      tk("Filtra tu biblioteca por estado (En espera, Abandonado…)."),
+      tk("\"Descargar portadas faltantes\" también baja las contraportadas."),
+      tk("La contraportada de LaunchBox se descarga directo, sin pasos previos."),
+      tk("Abre cualquier emulador desde Jugadores y controles."),
+      tk("Cambia la carpeta de capturas desde el Diario."),
+      tk("Íconos más claros para Consolas y Controles; barras de scroll con el estilo de la app."),
+    ],
+  },
+  {
     version: "0.1.6",
     items: [
       tk("Califica tus juegos de 1 a 5 estrellas (con medias estrellas)."),

@@ -50,20 +50,29 @@ export function SettingsScreen() {
     return typeof d === "string" ? d : null;
   };
 
+  // Frentes de libretro-thumbnails y contraportadas de LaunchBox (que baja sus metadatos si hace falta).
+  const [stage, setStage] = useState<"front" | "back" | null>(null);
   const downloadCovers = async () => {
     setCovers({ done: 0, total: 0, found: 0 });
+    let front = { found: 0, total: 0 };
     try {
-      const r = await api.downloadCovers();
+      setStage("front");
+      if (s.covers.libretro) {
+        const r = await api.downloadCovers();
+        front = r;
+        if (r.errors.length && !r.found && r.total) app.toast(t("No se pudieron descargar portadas. {error}", { error: r.errors[0] }));
+      }
+      setStage("back");
+      setCovers({ done: 0, total: 0, found: 0 });
+      const b = await api.downloadMissingBacks();
       await app.refresh();
-      if (!r.total) app.toast(t("Todos tus juegos ya tienen portada"));
-      else if (r.errors.length && !r.found) app.toast(t("No se pudieron descargar portadas. {error}", { error: r.errors[0] }));
-      else app.toast(r.found < r.total
-        ? t("Portadas encontradas: {found} de {total}. Las que faltan puedes ponerlas tú (mismo nombre que la ROM).", { found: r.found, total: r.total })
-        : t("Portadas encontradas: {found} de {total}", { found: r.found, total: r.total }));
+      if (!front.total && !b.total) app.toast(t("Todos tus juegos ya tienen portada y contraportada"));
+      else app.toast(t("Portadas: {f} de {ft} · Contraportadas: {b} de {bt}", { f: front.found, ft: front.total, b: b.found, bt: b.total }));
     } catch (e) {
       app.toast(String(e));
     } finally {
       setCovers(null);
+      setStage(null);
     }
   };
 
@@ -179,8 +188,10 @@ export function SettingsScreen() {
           {s.own_covers_dir && <button className="btn small" aria-label={t("Quitar carpeta")} onClick={() => save({ own_covers_dir: null })}><IconX size={14} /></button>}
         </div>
         <div className="row">
-          <button className="btn pri" disabled={!!covers || !s.covers.libretro} onClick={downloadCovers}>
-            {covers ? t("Descargando… {done}/{total}", { done: covers.done, total: covers.total || "?" }) : t("Descargar portadas faltantes")}
+          <button className="btn pri" disabled={!!covers} onClick={downloadCovers}>
+            {covers
+              ? (stage === "back" ? t("Contraportadas… {done}/{total}", { done: covers.done, total: covers.total || "?" }) : t("Portadas… {done}/{total}", { done: covers.done, total: covers.total || "?" }))
+              : t("Descargar portadas y contraportadas faltantes")}
           </button>
           <div className="bar-track grow"><div className="bar-fill" style={{ width: covers?.total ? `${(covers.done / covers.total) * 100}%` : 0 }} /></div>
         </div>

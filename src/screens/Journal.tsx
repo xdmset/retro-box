@@ -48,7 +48,7 @@ export function Journal() {
   let lastGroup = "";
 
   return (
-    <div className="journal">
+    <div className="journal sc">
       <div className="section-head">
         <h2 className="big">{t("Juegos recientes")}</h2>
         <span className="muted">{t("{time} en total", { time: fmtTime(total) })} · {games.length === 1 ? t("1 juego") : t("{n} juegos", { n: games.length })} · {snap.data.favorites.length === 1 ? t("1 favorito") : t("{n} favoritos", { n: snap.data.favorites.length })}</span>
@@ -105,7 +105,13 @@ export function Journal() {
             {t("ORDENAR POR")} <span className="acc">{shotSort === "rec" ? t("MÁS RECIENTES") : t("NOMBRE")}</span>
           </button>
         )}
-        <span className="muted push">{snap.data.settings.screenshots_dir ?? ""}</span>
+        <span className="muted push small path-inline" title={snap.data.settings.screenshots_dir ?? ""}>{snap.data.settings.screenshots_dir ?? ""}</span>
+        {snap.data.settings.screenshots_dir && (
+          <button className="chip" onClick={async () => {
+            const dir = await open({ directory: true, title: t("Carpeta de capturas") });
+            if (typeof dir === "string") await app.saveSettings({ ...snap.data.settings, screenshots_dir: dir });
+          }}><IconFolder size={16} />{t("Cambiar carpeta")}</button>
+        )}
       </div>
       {!snap.data.settings.screenshots_dir ? (
         <div className="pill notice">
