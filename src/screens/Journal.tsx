@@ -83,7 +83,7 @@ export function Journal() {
                 return (
                   <div key={g.id} className="jitem">
                     <span className="jgroup" style={{ visibility: show ? "visible" : "hidden" }}>{gr}</span>
-                    <button className="bare jc-wrap" data-game-id={g.id} aria-label={g.title} onMouseEnter={hover} onFocus={hover} onClick={() => app.openGame(g.id)}>
+                    <button className="bare jc-wrap" data-game-id={g.id} aria-label={g.title} onMouseEnter={hover} onFocus={hover} onClick={() => app.openGame(g.id, played.map((x) => x.id))}>
                       <div className="jc">{i === 0 && g.cover ? <HeroCover image={g.cover} fmt={fmt} h={200} /> : <Cover id={g.id} title={g.title} fmt={fmt} h={200} image={g.cover} />}</div>
                       <span className="badge">{fmtTime(st.play_secs)}</span>
                     </button>

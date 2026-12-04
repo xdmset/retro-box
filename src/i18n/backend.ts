@@ -86,6 +86,11 @@ const TEMPLATES: [string, string][] = [
   ["Estado no válido.", "Invalid status."],
   ["No hay contraportada en LaunchBox para este juego.", "LaunchBox has no back cover for this game."],
   ["No se pudo descargar la contraportada. Revisa tu conexión.", "Couldn't download the back cover. Check your connection."],
+  ["Este emulador no permite asignar botones desde Retro Box.", "This emulator doesn't support button mapping from Retro Box."],
+  // Juego en línea
+  ["No se pudo conectar con el lobby de RetroArch. Revisa tu internet.", "Couldn't reach the RetroArch lobby. Check your internet connection."],
+  ["No encontré una partida con ese código. Revisa que tu amigo ya esté jugando (tarda unos segundos en aparecer) y que el código sea correcto.", "No game found with that code. Make sure your friend is already playing (it takes a few seconds to show up) and the code is right."],
+  ["El juego en línea con código solo funciona por ahora con juegos de PS1 (RetroArch). Para otras consolas mira la guía de juego en línea.", "Online play with a code only works with PS1 games (RetroArch) for now. For other consoles, see the online play guide."],
   // Otros
   ["Enlace no permitido.", "Link not allowed."],
   ["No se pudo abrir el navegador: {a}", "Couldn't open the browser: {a}"],

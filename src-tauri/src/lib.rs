@@ -6,6 +6,7 @@ mod covers;
 mod emulators;
 mod gamepad;
 mod library;
+mod netplay;
 mod metadata;
 mod store;
 mod systems;
@@ -202,6 +203,31 @@ struct GameEnded {
 /// Abre el juego con su emulador y cuenta el tiempo jugado hasta que el emulador se cierra.
 #[tauri::command]
 fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<String, String> {
+    start_game(&app, &state, id, &netplay::Online::None)
+}
+
+/// Juego en línea: abre el juego como anfitrión con el código dado (solo juegos de RetroArch).
+#[tauri::command]
+fn netplay_host(app: AppHandle, state: State<AppState>, id: String, code: String) -> Result<String, String> {
+    let code = netplay::clean_code(&code);
+    start_game(&app, &state, id, &netplay::Online::Host { code })
+}
+
+/// Juego en línea: busca la partida del código en el lobby y se une a ella. Devuelve el nombre del juego del anfitrión.
+#[tauri::command]
+async fn netplay_join(app: AppHandle, state: State<'_, AppState>, id: String, code: String) -> Result<String, String> {
+    let found = netplay::find(&netplay::clean_code(&code)).await?;
+    start_game(&app, &state, id, &found.online)?;
+    Ok(found.game_name)
+}
+
+/// Nuevo código para una partida en línea.
+#[tauri::command]
+fn netplay_code() -> String {
+    netplay::new_code()
+}
+
+fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::Online) -> Result<String, String> {
     if state.playing.load(Ordering::Relaxed) {
         return Err("Ya hay un juego abierto.".into());
     }
@@ -242,20 +268,35 @@ fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<Str
             if !bios::has_ps1(&state.dir) && !bios::retroarch_has_ps1(res.cwd.as_deref()) {
                 return Err("Falta la BIOS de PS1. Agrégala en Ajustes → BIOS (ahí mismo hay una guía).".into());
             }
-            if let Some(cfg_file) = bios::retroarch_append_cfg(&state.dir, exe_dir)? {
+            if let Some(cfg_file) = bios::retroarch_append_cfg(&state.dir, exe_dir, &netplay::cfg_lines(online))? {
                 args.insert(res.prefix.len(), format!("--appendconfig={}", cfg_file.display()));
             }
+            // Las opciones de red van antes de la ruta del juego.
+            let net = netplay::args(online);
+            let at = res.prefix.len() + 1;
+            for (k, a) in net.into_iter().enumerate() {
+                args.insert((at + k).min(args.len()), a);
+            }
+        } else if !matches!(online, netplay::Online::None) {
+            return Err("El juego en línea con código solo funciona por ahora con juegos de PS1 (RetroArch). Para otras consolas mira la guía de juego en línea.".into());
         }
+        let user_map = d.settings.pad_map.get(def.key);
         if def.key == "pcsx2" {
             if let Some(home) = bios::pcsx2_home(exe_dir, flatpak) {
                 bios::prepare_pcsx2(&state.dir, &home)?;
-                if has_pad {
+                if user_map.is_some() {
+                    controls::apply_map("pcsx2", &controls::full_map("pcsx2", user_map), Some(&home), None)?;
+                } else if has_pad {
                     controls::pcsx2(&home)?;
                 }
             }
         }
-        if def.key == "dolphin" && has_pad {
-            controls::dolphin(exe_dir)?;
+        if def.key == "dolphin" {
+            if user_map.is_some() {
+                controls::apply_map("dolphin", &controls::full_map("dolphin", user_map), None, exe_dir)?;
+            } else if has_pad {
+                controls::dolphin(exe_dir)?;
+            }
         }
         (res.program, args, res.cwd, def.name)
     };
@@ -477,6 +518,37 @@ fn controls_status(state: State<AppState>) -> Vec<controls::EmuControl> {
             controls::EmuControl { key: e.key.into(), name: e.name.into(), consoles: e.consoles.into(), mode, ready, found: res.is_some() }
         })
         .collect()
+}
+
+/// Botones de la consola y el botón físico asignado a cada uno (el del usuario o el de fábrica).
+#[tauri::command]
+fn pad_map_get(state: State<AppState>, emu: String) -> Vec<(String, String)> {
+    let d = state.data.lock().unwrap();
+    controls::full_map(&emu, d.settings.pad_map.get(&emu))
+}
+
+/// Guarda la asignación de botones de un emulador y la escribe ya en su configuración.
+/// Con `map` vacío vuelve a la de fábrica.
+#[tauri::command]
+fn pad_map_set(state: State<AppState>, emu: String, map: std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    if controls::targets(&emu).is_empty() {
+        return Err("Este emulador no permite asignar botones desde Retro Box.".into());
+    }
+    let mut d = state.data.lock().unwrap();
+    if map.is_empty() {
+        d.settings.pad_map.remove(&emu);
+    } else {
+        d.settings.pad_map.insert(emu.clone(), map);
+    }
+    let full = controls::full_map(&emu, d.settings.pad_map.get(&emu));
+    if let (Some(def), cfg) = (emulators::by_key(&emu), d.settings.emulators.get(&emu).cloned().unwrap_or_default()) {
+        if let Some(res) = emulators::resolve(def, &cfg, &state.emu_dirs) {
+            let (fp, dir) = emu_dirs_of(&res);
+            let home = if emu == "pcsx2" { bios::pcsx2_home(dir.as_deref(), fp) } else { None };
+            controls::apply_map(&emu, &full, home.as_deref(), dir.as_deref())?;
+        }
+    }
+    state.save(&d)
 }
 
 /// Configura ya el control en los emuladores que Retro Box sabe configurar (PCSX2 y Dolphin en Windows).
@@ -810,6 +882,11 @@ pub fn run() {
             download_metadata,
             cover_candidates,
             controls_status,
+            netplay_host,
+            netplay_join,
+            netplay_code,
+            pad_map_get,
+            pad_map_set,
             set_game_user,
             game_images,
             download_back,

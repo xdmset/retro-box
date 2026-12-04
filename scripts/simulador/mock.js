@@ -1,6 +1,6 @@
 // Simula el backend de Tauri para ver la interfaz en un navegador normal (npm run simulador).
 // Parámetros en la URL (#a=b&c=d):
-//   s=pantalla  settings · game · options · journal · profile · players · consoles · guide · power · filters · picker · viewer · box3d
+//   s=pantalla  settings · game · options · journal · profile · players · consoles · guide · power · filters · picker · viewer · box3d · online · mapper
 //   l=en (inglés) · t=light (tema claro) · pads=0 (sin control) · new=1 (aviso de novedades) · long=1 (reciente con nombre largo)
 //   g=gXX (juego a abrir con s=game) · shots=ruta1|ruta2 (imágenes para el carrusel)
 (function () {
@@ -33,6 +33,8 @@
         case "translator_status": return { ready: false, bytes: 0 };
         case "game_images": return (params.get("shots") || "").split("|").filter(Boolean);
         case "set_game_user": return { rating: args.rating, status: args.status };
+        case "netplay_code": return "K7Q2ZP";
+        case "pad_map_get": return [["Cross", "A"], ["Circle", "B"], ["Square", "X"], ["Triangle", "Y"], ["L1", "LB"], ["R1", "RB"], ["L2", "LT"], ["R2", "RT"], ["Start", "Start"], ["Select", "Back"]];
         case "controls_status": return [
           { key: "mesen", name: "Mesen 2", consoles: "NES · SNES · Game Boy", mode: "auto", ready: null, found: true },
           { key: "pcsx2", name: "PCSX2", consoles: "PlayStation 2", mode: "retrobox", ready: false, found: true },
@@ -57,6 +59,8 @@
     if (s === "filters") setTimeout(() => click(".toolbar .chip", en ? "Filters" : "Filtros"), 200);
     if (s === "picker") { click('[data-game-id="g00"]'); setTimeout(() => click(".opt-group .chip", en ? "Search online" : "Buscar en internet"), 400); }
     if (s === "viewer" || s === "box3d") { click('[data-game-id="g00"]'); setTimeout(() => document.querySelector(".flip-stage")?.click(), 600); }
+    if (s === "online") { click(`[data-game-id="${params.get("g") || "g00"}"]`); setTimeout(() => click(".game-info .btn", en ? "Play online" : "Jugar en línea"), 500); }
+    if (s === "mapper") { click(`.rails [aria-label="${en ? "Players" : "Jugadores"}"]`); setTimeout(() => click(".emu-ctl .chip", en ? "Map buttons" : "Asignar botones"), 900); }
     if (s === "box3d") setTimeout(() => click(".viewer-bar .chip", "3D"), 1000);
   };
   // Sin animaciones si se pide (#quieto=1): las capturas salen con el estado final.

@@ -220,6 +220,144 @@ pub fn mode_of(key: &str) -> &'static str {
     }
 }
 
+// ---------- Asignación de botones hecha por el usuario ----------
+//
+// Los botones físicos se nombran como en un control de Xbox ("A", "B", "LB", "LT", "LS", "Back", "Up"…).
+// Cada emulador que se puede configurar tiene su lista de botones de consola con su valor por defecto.
+
+/// Botones de la consola que se pueden asignar en cada emulador, con su botón físico por defecto.
+pub fn targets(emu: &str) -> &'static [(&'static str, &'static str)] {
+    match emu {
+        "pcsx2" => &[
+            ("Cross", "A"), ("Circle", "B"), ("Square", "X"), ("Triangle", "Y"),
+            ("L1", "LB"), ("R1", "RB"), ("L2", "LT"), ("R2", "RT"), ("L3", "LS"), ("R3", "RS"),
+            ("Select", "Back"), ("Start", "Start"), ("Analog", "Guide"),
+            ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
+        ],
+        "dolphin" => &[
+            ("A", "A"), ("B", "B"), ("X", "X"), ("Y", "Y"), ("Z", "RB"), ("Start", "Start"),
+            ("L", "LT"), ("R", "RT"), ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
+        ],
+        _ => &[],
+    }
+}
+
+/// Botón físico → nombre de PCSX2 (SDL).
+fn pcsx2_name(raw: &str) -> Option<&'static str> {
+    Some(match raw {
+        "A" => "FaceSouth", "B" => "FaceEast", "X" => "FaceWest", "Y" => "FaceNorth",
+        "LB" => "LeftShoulder", "RB" => "RightShoulder", "LT" => "+LeftTrigger", "RT" => "+RightTrigger",
+        "LS" => "LeftStick", "RS" => "RightStick", "Back" => "Back", "Start" => "Start", "Guide" => "Guide",
+        "Up" => "DPadUp", "Down" => "DPadDown", "Left" => "DPadLeft", "Right" => "DPadRight",
+        _ => return None,
+    })
+}
+
+/// Botón físico → nombre de Dolphin para un mando XInput.
+fn dolphin_name(raw: &str) -> Option<&'static str> {
+    Some(match raw {
+        "A" => "Button A", "B" => "Button B", "X" => "Button X", "Y" => "Button Y",
+        "LB" => "Shoulder L", "RB" => "Shoulder R", "LT" => "Trigger L", "RT" => "Trigger R",
+        "LS" => "Thumb L", "RS" => "Thumb R", "Back" => "Back", "Start" => "Start", "Guide" => "Guide",
+        "Up" => "Pad N", "Down" => "Pad S", "Left" => "Pad W", "Right" => "Pad E",
+        _ => return None,
+    })
+}
+
+/// La asignación completa (la del usuario encima de la de fábrica).
+pub fn full_map(emu: &str, user: Option<&std::collections::BTreeMap<String, String>>) -> Vec<(String, String)> {
+    targets(emu)
+        .iter()
+        .map(|(t, def)| (t.to_string(), user.and_then(|m| m.get(*t)).cloned().unwrap_or_else(|| def.to_string())))
+        .collect()
+}
+
+/// PCSX2.ini con la asignación dada: se quitan las líneas SDL de [Pad1] (las de teclado se quedan) y se escriben las nuevas.
+pub fn pcsx2_ini_mapped(text: &str, map: &[(String, String)]) -> String {
+    let mut out: Vec<String> = vec![];
+    let mut current = String::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            current = t[1..t.len() - 1].to_string();
+        } else if current == "Pad1" {
+            if let Some((_, v)) = t.split_once('=') {
+                if v.trim().starts_with("SDL-") {
+                    continue;
+                }
+            }
+        }
+        out.push(line.to_string());
+    }
+    let mut text = out.join("\n") + "\n";
+    text = set_ini_value(&text, "InputSources", "SDL", "true");
+    if ini_value(&text, Some("Pad1"), "Type").map(|v| v.is_empty()).unwrap_or(true) {
+        text = set_ini_value(&text, "Pad1", "Type", "DualShock2");
+    }
+    if ini_value(&text, Some("UI"), "SetupWizardIncomplete").is_none() {
+        text = set_ini_value(&text, "UI", "SetupWizardIncomplete", "false");
+    }
+    // Botones asignados + sticks y vibración de siempre.
+    let mut lines: Vec<String> = map.iter().filter_map(|(k, raw)| pcsx2_name(raw).map(|n| format!("{k} = SDL-0/{n}"))).collect();
+    const FIXED: &[&str] = &["LUp", "LDown", "LLeft", "LRight", "RUp", "RDown", "RLeft", "RRight", "LargeMotor", "SmallMotor"];
+    for (k, v) in PCSX2_SDL.iter().filter(|(k, _)| FIXED.contains(k)) {
+        lines.push(format!("{k} = SDL-0/{v}"));
+    }
+    append_to_section(&text, "Pad1", &lines)
+}
+
+/// GCPadNew.ini con la asignación dada (mando XInput 1); se conservan los sticks y la vibración.
+pub fn dolphin_ini_mapped(text: &str, map: &[(String, String)]) -> String {
+    let get = |k: &str| map.iter().find(|(t, _)| t == k).and_then(|(_, raw)| dolphin_name(raw)).unwrap_or("");
+    let block = format!(
+        "[GCPad1]\nDevice = XInput/0/Gamepad\nButtons/A = `{}`\nButtons/B = `{}`\nButtons/X = `{}`\nButtons/Y = `{}`\nButtons/Z = `{}`\nButtons/Start = `{}`\n\
+Main Stick/Up = `Left Y+`\nMain Stick/Down = `Left Y-`\nMain Stick/Left = `Left X-`\nMain Stick/Right = `Left X+`\n\
+C-Stick/Up = `Right Y+`\nC-Stick/Down = `Right Y-`\nC-Stick/Left = `Right X-`\nC-Stick/Right = `Right X+`\n\
+Triggers/L = `{l}`\nTriggers/R = `{r}`\nTriggers/L-Analog = `{l}`\nTriggers/R-Analog = `{r}`\n\
+D-Pad/Up = `{}`\nD-Pad/Down = `{}`\nD-Pad/Left = `{}`\nD-Pad/Right = `{}`\nRumble/Motor = `Motor L`\n",
+        get("A"), get("B"), get("X"), get("Y"), get("Z"), get("Start"), get("Up"), get("Down"), get("Left"), get("Right"),
+        l = get("L"), r = get("R"),
+    );
+    // Se reemplaza solo [GCPad1].
+    let mut rest = String::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            skipping = t == "[GCPad1]";
+            if skipping {
+                continue;
+            }
+        }
+        if !skipping {
+            rest.push_str(line);
+            rest.push('\n');
+        }
+    }
+    format!("{block}{}{}", if rest.trim().is_empty() { "" } else { "\n" }, rest.trim_start())
+}
+
+/// Escribe la asignación del usuario en el emulador. `home`: carpeta de PCSX2; `exe_dir`: la de Dolphin.
+pub fn apply_map(emu: &str, map: &[(String, String)], pcsx2_home: Option<&Path>, exe_dir: Option<&Path>) -> Result<(), String> {
+    match emu {
+        "pcsx2" => {
+            let Some(home) = pcsx2_home else { return Ok(()) };
+            let ini = home.join("inis").join("PCSX2.ini");
+            let text = std::fs::read_to_string(&ini).unwrap_or_default();
+            std::fs::create_dir_all(ini.parent().unwrap()).map_err(|e| e.to_string())?;
+            std::fs::write(&ini, pcsx2_ini_mapped(&text, map)).map_err(|e| format!("No se pudo configurar el control en PCSX2: {e}"))
+        }
+        "dolphin" => {
+            let Some(dir) = dolphin_config_dir(exe_dir) else { return Ok(()) };
+            let ini = dir.join("GCPadNew.ini");
+            let text = std::fs::read_to_string(&ini).unwrap_or_default();
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            std::fs::write(&ini, dolphin_ini_mapped(&text, map)).map_err(|e| format!("No se pudo configurar el control en Dolphin: {e}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +377,32 @@ mod tests {
         let e = pcsx2_ini("").unwrap();
         assert_eq!(ini_value(&e, Some("Pad1"), "Type").as_deref(), Some("DualShock2"));
         assert_eq!(ini_value(&e, Some("UI"), "SetupWizardIncomplete").as_deref(), Some("false"));
+    }
+
+    #[test]
+    fn user_mapping() {
+        let mut user = std::collections::BTreeMap::new();
+        user.insert("Cross".to_string(), "B".to_string());
+        user.insert("Circle".to_string(), "A".to_string());
+        let map = full_map("pcsx2", Some(&user));
+        let t = "[Pad1]\nType = DualShock2\nCross = Keyboard/X\nCross = SDL-0/FaceSouth\nLUp = SDL-0/-LeftY\n";
+        let n = pcsx2_ini_mapped(t, &map);
+        assert!(n.contains("Cross = Keyboard/X"));
+        assert!(n.contains("Cross = SDL-0/FaceEast"));
+        assert!(n.contains("Circle = SDL-0/FaceSouth"));
+        assert!(!n.contains("Cross = SDL-0/FaceSouth"));
+        assert_eq!(n.matches("LUp = SDL-0/-LeftY").count(), 1, "los sticks no se duplican");
+        assert!(n.contains("SmallMotor = SDL-0/SmallMotor"));
+        // Volver a aplicar da lo mismo.
+        assert_eq!(pcsx2_ini_mapped(&n, &map), n);
+
+        let mut user = std::collections::BTreeMap::new();
+        user.insert("Z".to_string(), "LB".to_string());
+        let d = dolphin_ini_mapped("[GCPad2]\nDevice = XInput/1/Gamepad\n", &full_map("dolphin", Some(&user)));
+        assert!(d.starts_with("[GCPad1]\nDevice = XInput/0/Gamepad"));
+        assert!(d.contains("Buttons/Z = `Shoulder L`"));
+        assert!(d.contains("Triggers/L-Analog = `Trigger L`"));
+        assert!(d.contains("[GCPad2]"));
     }
 
     #[test]

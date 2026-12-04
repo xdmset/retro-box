@@ -6,6 +6,9 @@ export const CHANGELOG: { version: string; items: string[] }[] = [
   {
     version: "0.1.7",
     items: [
+      tk("Juega en línea: en PS1 crea una partida con código y tu amigo se une escribiéndolo; guías para GameCube/Wii, PSP, NES/SNES y DS."),
+      tk("Asigna los botones del control para PCSX2 (y Dolphin en Windows) desde Jugadores y controles."),
+      tk("Botón \"Atrás\" y flechas para pasar al juego anterior o siguiente (también con LB/RB)."),
       tk("Mira la caja de tus juegos en 3D: presiona la carátula y elige \"Caja 3D\"."),
       tk("El carrusel muestra las imágenes completas, sin franjas negras."),
       tk("Filtra tu biblioteca por estado (En espera, Abandonado…)."),

@@ -566,3 +566,35 @@ p code, .small code { display: inline; padding: 1px 6px; border-radius: 5px; whi
 .box3d-noback { padding: 20px; text-align: center; font-family: "Chakra Petch", sans-serif; font-weight: 700; font-size: 22px; color: #fff; opacity: .8; }
 .box3d-shadow { position: absolute; bottom: 22px; height: 26px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(0,0,0,.6), transparent 70%); filter: blur(4px); pointer-events: none; }
 .viewer-hint { margin: 0; color: #aaa; font-size: 13px; }
+
+/* ---------- Navegación: Atrás y juego anterior/siguiente ---------- */
+.back-btn { position: absolute; top: 24px; left: 172px; z-index: 6; height: 44px; padding: 0 16px 0 12px; border-radius: 14px; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; color: var(--tx); cursor: pointer; animation: fadeUp .3s cubic-bezier(.16,1,.3,1) both; transition: transform .2s, box-shadow .2s; }
+.back-btn:hover { transform: translateX(-3px); box-shadow: 0 0 0 2px var(--acc); }
+.back-btn svg { transition: transform .2s; }
+.back-btn:hover svg { transform: translateX(-3px); }
+.game-step { position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; width: 44px; height: 88px; border-radius: 14px; border: 1px solid var(--ln); background: color-mix(in srgb, var(--s1) 80%, transparent); color: var(--tx); display: grid; place-items: center; cursor: pointer; opacity: .55; transition: opacity .2s, transform .2s, box-shadow .2s; }
+.game-step:hover, .game-step:focus-visible, .pad-mode .game-step:focus { opacity: 1; box-shadow: 0 0 0 2px var(--acc); }
+.game-step.left { left: -8px; } .game-step.right { right: -8px; }
+.game-step.left:hover { transform: translateY(-50%) translateX(-3px); } .game-step.right:hover { transform: translateY(-50%) translateX(3px); }
+
+/* ---------- Asignar botones ---------- */
+.dialog.mapper { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 60px); }
+.dialog.mapper .btn { flex: 0 0 auto; }
+.mapper-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; overflow-y: auto; padding: 2px; }
+.mapper-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--ln); background: var(--s1); color: var(--tx); cursor: pointer; font-weight: 600; transition: border-color .2s, background .2s; }
+.mapper-row:hover, .pad-mode .mapper-row:focus { border-color: var(--acc); }
+.mapper-row.waiting { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); animation: ring 1.2s ease-in-out infinite; }
+.mapper-raw { color: var(--mt); font-size: 13px; }
+.mapper-raw .key { min-width: 34px; }
+
+/* ---------- Jugar en línea ---------- */
+.dialog.online { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 60px); overflow-y: auto; }
+.dialog.online .btn { flex: 0 0 auto; align-self: flex-start; }
+.online-tabs { align-self: flex-start; }
+.online-box { display: flex; flex-direction: column; gap: 12px; }
+.online-code { display: flex; align-items: center; gap: 14px; }
+.online-code span { font-family: "Press Start 2P", monospace; font-size: 30px; letter-spacing: .12em; color: var(--acc); padding: 14px 18px; border-radius: 12px; background: var(--s2); text-shadow: 0 0 18px var(--glow); }
+.online-input { font-family: "Press Start 2P", monospace; font-size: 22px; letter-spacing: .15em; text-transform: uppercase; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--ln); background: var(--s2); color: var(--tx); max-width: 280px; }
+.online-input:focus { outline: none; border-color: var(--acc); }
+.online-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.55; color: var(--mt); }
+.online-help summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 8px; }

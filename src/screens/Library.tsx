@@ -145,18 +145,18 @@ export function Library() {
         </div>
         <div className="recent-row">
           {hero.cover ? (
-            <button className="bare lift hero-btn" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
+            <button className="bare lift hero-btn" data-game-id={hero.id} onClick={() => app.openGame(hero.id, recents.map((x) => x.id))} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
               <HeroCover image={hero.cover} fmt={app.sys(hero.system)?.fmt ?? "ps2"} h={220} />
               <div className="hero-caption"><b><Marquee text={hero.title} /></b><span className="muted small">{last(hero) ? t("{time} jugadas · {ago}", { time: fmtTime(secs(hero)), ago: fmtAgo(last(hero)) }) : app.sys(hero.system)?.label}</span></div>
             </button>
           ) : (
-            <button className="bare lift hero-btn" data-game-id={hero.id} onClick={() => app.openGame(hero.id)} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
+            <button className="bare lift hero-btn" data-game-id={hero.id} onClick={() => app.openGame(hero.id, recents.map((x) => x.id))} tabIndex={collapsed ? -1 : 0} aria-label={hero.title}>
               <Cover id={hero.id} title={hero.title} fmt={app.sys(hero.system)?.fmt ?? "ps2"} h={220} image={null} />
               <div className="hero-caption"><b><Marquee text={hero.title} /></b><span className="muted small">{last(hero) ? t("{time} jugadas · {ago}", { time: fmtTime(secs(hero)), ago: fmtAgo(last(hero)) }) : app.sys(hero.system)?.label}</span></div>
             </button>
           )}
           {recents.slice(1).map((g) => (
-            <button key={g.id} className="bare lift" data-game-id={g.id} onClick={() => app.openGame(g.id)} tabIndex={collapsed ? -1 : 0} aria-label={g.title}>
+            <button key={g.id} className="bare lift" data-game-id={g.id} onClick={() => app.openGame(g.id, recents.map((x) => x.id))} tabIndex={collapsed ? -1 : 0} aria-label={g.title}>
               <Cover id={g.id} title={g.title} fmt={app.sys(g.system)?.fmt ?? "ps2"} h={fitHeight(app.sys(g.system)?.fmt ?? "ps2", 280, 180)} image={g.cover} />
             </button>
           ))}
@@ -246,7 +246,7 @@ export function Library() {
             {list.map((g, i) => {
               const fmt = app.sys(g.system)?.fmt ?? "ps2";
               return (
-                <button key={g.id} className="bare slot" data-game-id={g.id} onClick={() => app.openGame(g.id)} style={{ animationDelay: `${Math.min(i, 20) * 0.02}s` }}>
+                <button key={g.id} className="bare slot" data-game-id={g.id} onClick={() => app.openGame(g.id, list.map((x) => x.id))} style={{ animationDelay: `${Math.min(i, 20) * 0.02}s` }}>
                   <div className="slot-box"><Cover id={g.id} title={g.title} fmt={fmt} h={fitHeight(fmt, 148, 166)} image={g.cover} /></div>
                   <span className="slot-title" title={g.title}>{app.isFav(g.id) && <span className="fav-dot" aria-label={t("Favorito")}><IconHeart size={11} filled /></span>}<Marquee text={g.title} mode="hover" className="slot-name" />{g.discs.length > 1 && <span className="disc-mini">{g.discs.length} CD</span>}</span>
                 </button>
@@ -257,7 +257,7 @@ export function Library() {
           <div className="game-list">
             {list.map((g) => (
               <div key={g.id} className="pill list-row">
-                <button className="bare list-title" data-game-id={g.id} onClick={() => app.openGame(g.id)}>{g.title}{g.discs.length > 1 ? ` · ${t("{n} discos", { n: g.discs.length })}` : ""}</button>
+                <button className="bare list-title" data-game-id={g.id} onClick={() => app.openGame(g.id, list.map((x) => x.id))}>{g.title}{g.discs.length > 1 ? ` · ${t("{n} discos", { n: g.discs.length })}` : ""}</button>
                 <span className="muted">{app.sys(g.system)?.label}</span>
                 <span className="muted">{fmtTime(secs(g))}</span>
                 <span className="muted">{fmtAgo(last(g))}</span>

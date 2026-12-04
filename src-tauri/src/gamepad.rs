@@ -37,6 +37,36 @@ fn list(g: &Gilrs) -> Vec<PadInfo> {
         .collect()
 }
 
+/// Nombre "neutral" de cada botón físico (estilo control de Xbox), para asignar botones en los emuladores.
+pub fn raw_button(b: Button) -> Option<&'static str> {
+    Some(match b {
+        Button::South => "A",
+        Button::East => "B",
+        Button::West => "X",
+        Button::North => "Y",
+        Button::LeftTrigger => "LB",
+        Button::RightTrigger => "RB",
+        Button::LeftTrigger2 => "LT",
+        Button::RightTrigger2 => "RT",
+        Button::Select => "Back",
+        Button::Start => "Start",
+        Button::Mode => "Guide",
+        Button::LeftThumb => "LS",
+        Button::RightThumb => "RS",
+        Button::DPadUp => "Up",
+        Button::DPadDown => "Down",
+        Button::DPadLeft => "Left",
+        Button::DPadRight => "Right",
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Serialize)]
+struct RawPress {
+    button: &'static str,
+    pad: usize,
+}
+
 fn map_button(b: Button) -> Option<&'static str> {
     Some(match b {
         Button::South => "A",
@@ -92,6 +122,10 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, pads: Pads) {
                     EventType::Connected | EventType::Disconnected => sync(&gilrs, &app),
                     _ if paused.load(Ordering::Relaxed) => {}
                     EventType::ButtonPressed(b, _) => {
+                        // Botón físico tal cual (para la pantalla de asignar botones).
+                        if let Some(raw) = raw_button(b) {
+                            let _ = app.emit("pad-raw", RawPress { button: raw, pad });
+                        }
                         if let Some(name) = map_button(b) {
                             let _ = app.emit("pad", PadPress { button: name, pad });
                             if matches!(name, "Up" | "Down" | "Left" | "Right") {

@@ -16,8 +16,16 @@ interface Ctx {
   sys: (id: string) => SystemDef | undefined;
   screen: Screen;
   go: (s: Screen) => void;
+  /** Regresa a la pantalla anterior (o a la Biblioteca). */
+  back: () => void;
+  canBack: boolean;
   current: Game | null;
-  openGame: (id: string) => void;
+  /** Abre la ficha de un juego. `list`: el orden para pasar al anterior/siguiente (lo que se estaba viendo). */
+  openGame: (id: string, list?: string[]) => void;
+  /** Juego anterior (-1) o siguiente (+1) de la lista con la que se abrió. */
+  stepGame: (d: number) => void;
+  /** Juegos vecinos en esa lista (para mostrar sus nombres en las flechas). */
+  neighbors: { prev: Game | null; next: Game | null };
   sysFilter: string | null;
   setSysFilter: (s: string | null) => void;
   toast: (msg: string) => void;
@@ -57,6 +65,9 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
   // El idioma se fija antes de dibujar a los hijos, así todos los t("…") usan el actual.
   setLang(snap.data.settings.lang);
   const [screen, setScreen] = useState<Screen>("library");
+  // Historial de pantallas para "Atrás", y la lista de juegos con la que se abrió la ficha actual.
+  const [, setHistory] = useState<Screen[]>([]);
+  const [browse, setBrowse] = useState<string[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [sysFilter, setSysFilter] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState("");
@@ -95,9 +106,40 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     games: snap.data.library,
     sys: (id) => sysMap.get(id),
     screen,
-    go: (s) => setScreen(s),
+    go: (s) => {
+      if (s === screen) return;
+      // A la Biblioteca (el inicio) se llega "limpio": no se guarda historial para volver.
+      setHistory((h) => (s === "library" ? [] : [...h, screen].slice(-20)));
+      setScreen(s);
+    },
+    back: () => {
+      setHistory((h) => {
+        const prev = h[h.length - 1] ?? "library";
+        setScreen(prev === screen ? "library" : prev);
+        return h.slice(0, -1);
+      });
+    },
+    canBack: screen !== "library",
     current: snap.data.library.find((g) => g.id === currentId) ?? null,
-    openGame: (id) => { setCurrentId(id); setScreen("game"); },
+    openGame: (id, list) => {
+      if (list?.length) setBrowse(list);
+      else setBrowse((b) => (b.includes(id) ? b : [...snap.data.library].sort((a, b2) => a.title.localeCompare(b2.title)).map((g) => g.id)));
+      setCurrentId(id);
+      if (screen !== "game") setHistory((h) => [...h, screen].slice(-20));
+      setScreen("game");
+    },
+    stepGame: (d) => {
+      if (!currentId || !browse.length) return;
+      const i = browse.indexOf(currentId);
+      const next = browse[(Math.max(0, i) + d + browse.length) % browse.length];
+      if (next) setCurrentId(next);
+    },
+    neighbors: (() => {
+      const i = currentId ? browse.indexOf(currentId) : -1;
+      if (i < 0 || browse.length < 2) return { prev: null, next: null };
+      const find = (id: string) => snap.data.library.find((g) => g.id === id) ?? null;
+      return { prev: find(browse[(i - 1 + browse.length) % browse.length]), next: find(browse[(i + 1) % browse.length]) };
+    })(),
     sysFilter,
     setSysFilter,
     toast,

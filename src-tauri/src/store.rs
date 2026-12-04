@@ -99,6 +99,8 @@ pub struct Settings {
     pub lang: String,
     /// Última versión de Retro Box que abriste (para avisar "se actualizó" con sus novedades).
     pub last_version: String,
+    /// Botones asignados a mano por emulador: emulador → botón de la consola → botón físico ("A", "LB"…).
+    pub pad_map: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for Settings {
@@ -115,6 +117,7 @@ impl Default for Settings {
             emulators: EMULATORS.iter().map(|e| (e.key.to_string(), EmuConfig::default())).collect(),
             lang: "es".into(),
             last_version: String::new(),
+            pad_map: BTreeMap::new(),
         }
     }
 }

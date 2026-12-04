@@ -222,8 +222,8 @@ pub fn has_ps1(data_dir: &Path) -> bool {
 /// Archivo de configuración extra para RetroArch: dónde están las BIOS de PS1 (si se agregaron en Retro Box)
 /// y los perfiles de control incluidos junto al ejecutable (Linux los necesita para reconocer el mando).
 /// Devuelve `None` si no hay nada que indicar.
-pub fn retroarch_append_cfg(data_dir: &Path, exe_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
-    let mut lines = vec![];
+pub fn retroarch_append_cfg(data_dir: &Path, exe_dir: Option<&Path>, extra: &[String]) -> Result<Option<PathBuf>, String> {
+    let mut lines: Vec<String> = extra.to_vec();
     if has_ps1(data_dir) {
         lines.push(format!("system_directory = \"{}\"", dir(data_dir, "ps1").display().to_string().replace('\\', "/")));
     }
@@ -451,7 +451,7 @@ mod tests {
         import(&tmp, &eu).unwrap();
         let st = status(&tmp);
         assert_eq!(st.ps1.iter().map(|s| s.status).collect::<Vec<_>>(), vec!["respaldo", "ok", "ok"]);
-        assert!(retroarch_append_cfg(&tmp, None).unwrap().is_some());
+        assert!(retroarch_append_cfg(&tmp, None, &[]).unwrap().is_some());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

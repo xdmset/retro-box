@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { IconPad } from "../components/Icons";
 import type { PadInfo } from "../App";
 import type { EmuControl } from "../types";
+import { PadMapper } from "../components/PadMapper";
 
 const COLORS = ["#FF5FA2", "#5CE1E6", "#FFB547", "#2FBF71"];
 
@@ -20,6 +21,7 @@ export function Players({ pads, lastPress }: { pads: PadInfo[]; lastPress: Recor
   const slots = [0, 1, 2, 3].map((i) => pads[i] ?? null);
   const [emus, setEmus] = useState<EmuControl[]>([]);
   useEffect(() => { api.controlsStatus().then(setEmus).catch(() => {}); }, [pads.length]);
+  const [mapping, setMapping] = useState<EmuControl | null>(null);
   const pending = emus.some((e) => e.found && e.mode === "retrobox" && !e.ready);
 
   const configure = async () => {
@@ -68,11 +70,15 @@ export function Players({ pads, lastPress }: { pads: PadInfo[]; lastPress: Recor
             <div key={c.key} className="emu-ctl">
               <div className="emu-name"><b>{c.name}</b><span className="muted small">{c.consoles}</span></div>
               <span className={`ctl-state ${kind}`}>{label}</span>
+              {c.found && (c.key === "pcsx2" || (c.key === "dolphin" && app.snap.platform === "windows")) && (
+                <button className="chip" onClick={() => setMapping(c)}>{t("Asignar botones")}</button>
+              )}
               {c.found && <button className="chip" onClick={() => openEmu(c)}>{t("Abrir emulador")}</button>}
             </div>
           );
         })}
       </section>
+      {mapping && <PadMapper emu={mapping.key} name={mapping.name} onClose={() => setMapping(null)} />}
     </div>
   );
 }

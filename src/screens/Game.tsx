@@ -6,10 +6,11 @@ import { api, bustImage, fileUrl, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
 import { t } from "../i18n";
 import { Cover, coverRatio, fitHeight, gameColors } from "../components/Cover";
-import { IconFlip, IconHeart, IconPlay, IconX } from "../components/Icons";
+import { IconFlip, IconHeart, IconLeft, IconPlay, IconRight, IconX } from "../components/Icons";
 import { GameMetaBlock, useMetaDownload } from "../components/Meta";
 import { CoverPicker } from "../components/CoverPicker";
 import { CoverViewer } from "../components/CoverViewer";
+import { OnlineDialog } from "../components/Online";
 import { Rating, ShotCarousel, StatusPicker } from "../components/GameUser";
 
 function fmtSize(b: number): string {
@@ -25,6 +26,7 @@ export function GameScreen() {
   const [picker, setPicker] = useState(false);
   const [viewer, setViewer] = useState<"front" | "back" | null>(null);
   const [shot, setShot] = useState<string | null>(null);
+  const [online, setOnline] = useState(false);
   const viewerRef = useRef(false);
   viewerRef.current = viewer !== null;
   const g = app.current;
@@ -88,6 +90,9 @@ export function GameScreen() {
     });
     return () => { un.then((f) => f()); };
   }, [gameId]);
+
+  // Al pasar a otro juego (flechas, LB/RB), la caja vuelve a mostrar el frente.
+  useEffect(() => { setFlipped(false); setShowBack(false); setViewer(null); setShot(null); }, [gameId]);
 
   // Se dibuja solo la cara visible y se cambia a media vuelta: así no depende de
   // backface-visibility, que algunos WebKit sin aceleración ignoran.
@@ -166,6 +171,7 @@ export function GameScreen() {
         <div className="row wrap">
           <button className="btn pri big" data-autofocus onClick={() => app.launch(g.id)}><IconPlay size={16} />{t("Jugar")}</button>
           <button className="btn big" onClick={() => app.toggleFav(g.id)}><span style={{ color: "#FF5FA2", display: "inline-flex" }}><IconHeart size={18} filled={fav} /></span>{fav ? t("En favoritos") : t("Favorito")}</button>
+          <button className="btn big" onClick={() => setOnline(true)}>{t("Jugar en línea")}</button>
           <button className="btn big" onClick={() => setOptsOpen(true)}>{t("Opciones del juego")}</button>
         </div>
         <div className="mine">
@@ -181,12 +187,24 @@ export function GameScreen() {
         </div>
       </div>
 
+      {app.neighbors.prev && (
+        <button className="game-step left" aria-label={t("Juego anterior: {title}", { title: app.neighbors.prev.title })} title={app.neighbors.prev.title} onClick={() => app.stepGame(-1)}>
+          <IconLeft size={22} />
+        </button>
+      )}
+      {app.neighbors.next && (
+        <button className="game-step right" aria-label={t("Juego siguiente: {title}", { title: app.neighbors.next.title })} title={app.neighbors.next.title} onClick={() => app.stepGame(1)}>
+          <IconRight size={22} />
+        </button>
+      )}
+
       {shot && (
         <div className="overlay dark viewer" data-modal onClick={() => setShot(null)}>
           <img className="viewer-img" src={fileUrl(shot) ?? undefined} alt="" />
         </div>
       )}
       {viewer && <CoverViewer id={g.id} fmt={fmt} front={g.cover} back={g.back} start={viewer} title={g.title} onClose={() => setViewer(null)} />}
+      {online && <OnlineDialog game={g} onClose={() => setOnline(false)} />}
       {picker && <CoverPicker game={g} onClose={() => setPicker(false)} />}
 
       {optsOpen && (

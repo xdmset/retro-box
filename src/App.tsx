@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, fileUrl, on } from "./api";
 import { UpdateBanner, WhatsNew } from "./components/Updates";
+import { capture } from "./components/PadMapper";
 import { blip, focusFirst, move, setPadMode, type Dir } from "./nav";
 import { useApp } from "./state";
 import { locale, t } from "./i18n";
-import { IconConsole, IconGear, IconHome, IconMoon, IconPad, IconPower, IconSun } from "./components/Icons";
+import { IconConsole, IconGear, IconHome, IconLeft, IconMoon, IconPad, IconPower, IconSun } from "./components/Icons";
 import { Library } from "./screens/Library";
 import { Journal } from "./screens/Journal";
 import { GameScreen } from "./screens/Game";
@@ -111,7 +112,7 @@ export default function App() {
           blip("back", sounds);
           if (app.powerOpen) app.setPowerOpen(false);
           else if (document.querySelector("[data-modal]")) window.dispatchEvent(new CustomEvent("rb-close"));
-          else if (screen !== "library") go("library");
+          else if (screen !== "library") app.back();
           break;
         case "X": {
           const id = focusedGameId() ?? (screen === "game" ? app.current?.id : null);
@@ -131,6 +132,8 @@ export default function App() {
           break;
         case "LB":
         case "RB": {
+          // En la ficha de un juego: juego anterior/siguiente. En lo demás: cambiar de sección.
+          if (screen === "game") { app.stepGame(b === "RB" ? 1 : -1); break; }
           const order: Screen[] = ["library", "journal"];
           const i = Math.max(0, order.indexOf(screen));
           go(order[(i + (b === "RB" ? 1 : order.length - 1)) % order.length]);
@@ -150,6 +153,8 @@ export default function App() {
       // El control solo maneja Retro Box cuando su ventana tiene el foco: si estás en otra ventana
       // (el navegador, o un emulador que abrió su propia ventana), los botones no hacen nada aquí.
       if (!windowFocused.current) return;
+      // Asignando botones: el control solo sirve para elegir el botón, no para navegar.
+      if (capture.active) return;
       setInput("pad");
       setLastPress((p) => ({ ...p, [e.pad]: e.button }));
       handle(e.button, "pad");
@@ -200,7 +205,8 @@ export default function App() {
           { k: "A", label: t("Jugar"), act: () => app.current && app.launch(app.current.id) },
           { k: "X", label: t("Favorito"), act: () => app.current && app.toggleFav(app.current.id) },
           { k: "Y", label: t("Girar caja"), act: () => window.dispatchEvent(new CustomEvent("rb-flip")) },
-          { k: "B", label: t("Atrás"), act: () => go("library") },
+          { k: "LB/RB", label: t("Otro juego"), act: () => app.stepGame(1) },
+          { k: "B", label: t("Atrás"), act: () => app.back() },
         ]
       : screen === "library" || screen === "journal"
         ? [
@@ -216,6 +222,9 @@ export default function App() {
       {settings.scanlines && <div className="scanlines" aria-hidden="true" />}
 
       <Clock />
+      {app.canBack && (
+        <button className="pill back-btn" aria-label={t("Atrás")} onClick={() => app.back()}><IconLeft size={18} /><span>{t("Atrás")}</span></button>
+      )}
       <nav aria-label={t("Secciones")} className="pill topnav">
         <button className={`chip${screen === "library" ? " on" : ""}`} onClick={() => go("library")}>{t("Biblioteca")}</button>
         <button className={`chip${screen === "journal" ? " on" : ""}`} onClick={() => go("journal")}>{t("Diario")}</button>
