@@ -89,6 +89,12 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
   useEffect(() => {
     const un = [
       on<string>("game-started", () => {}),
+      // Descompresión de juegos al escanear.
+      on<{ done: number; total: number; name: string }>("extract-progress", (e) => {
+        toast(e.done < e.total
+          ? t("Descomprimiendo {k} de {n}: {name}", { k: e.done + 1, n: e.total, name: e.name })
+          : e.total === 1 ? t("1 juego descomprimido") : t("{n} juegos descomprimidos", { n: e.total }));
+      }),
       on<{ id: string; secs: number; error: string | null }>("game-ended", async (e) => {
         setPlaying(null);
         if (e.error) toast(tb(e.error));
@@ -172,9 +178,22 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     scan: async () => {
       setScanning(true);
       try {
+        const before = new Set(snap.data.library.map((g) => g.id));
         const games = await api.scan();
         setSnap((s) => ({ ...s, data: { ...s.data, library: games } }));
         toast(games.length === 1 ? t("Biblioteca actualizada: 1 juego") : games.length ? t("Biblioteca actualizada: {n} juegos", { n: games.length }) : t("No se encontraron juegos en tus carpetas"));
+        // Juegos nuevos: se bajan solos sus metadatos, portadas y contraportadas (si está activado).
+        const nuevos = games.filter((g) => !before.has(g.id)).length;
+        if (nuevos && snap.data.settings.auto_fetch) {
+          (async () => {
+            toast(t("Buscando datos y portadas de {n} juegos nuevos…", { n: nuevos }));
+            try { await api.downloadMetadata(false); } catch { /* sin internet: se intenta la próxima vez */ }
+            try { if (snap.data.settings.covers.libretro) await api.downloadCovers(); } catch { /* idem */ }
+            try { await api.downloadMissingBacks(); } catch { /* idem */ }
+            setSnap(await api.getState());
+            toast(t("Listo: datos y portadas de tus juegos nuevos"));
+          })();
+        }
       } catch (e) {
         toast(String(e));
       } finally {

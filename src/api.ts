@@ -2,7 +2,7 @@ import { convertFileSrc, invoke as rawInvoke, type InvokeArgs } from "@tauri-app
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { locale, t } from "./i18n";
 import { tb } from "./i18n/backend";
-import type { BiosStatus, EmuControl, EmuInfo, Game, GameOpts, GameStatus, UserGame, Settings, Shot, Snapshot } from "./types";
+import type { BiosStatus, EmuControl, EmuInfo, Game, GameMeta, GameOpts, GameStatus, UserGame, Settings, Shot, Snapshot } from "./types";
 
 /** Llama al backend; sus errores (en español) llegan traducidos al idioma de la interfaz. */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
@@ -39,6 +39,9 @@ export const api = {
   gameImages: (id: string) => invoke<string[]>("game_images", { id }),
   downloadMissingBacks: () => invoke<{ done: number; total: number; found: number; errors: string[] }>("download_missing_backs"),
   downloadBack: (id: string) => invoke<Game>("download_back", { id }),
+  setGameMeta: (id: string, meta: GameMeta | null) => invoke<void>("set_game_meta", { id, meta }),
+  gameSpine: (id: string) => invoke<string | null>("game_spine", { id }),
+  openDownloads: () => invoke<void>("open_downloads"),
   pads: () => invoke<{ id: number; name: string; guid: string }[]>("get_pads"),
   quit: () => invoke<void>("quit_app"),
 };

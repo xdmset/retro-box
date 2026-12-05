@@ -8,6 +8,7 @@ export const IconGear = ({ size }: P) => <svg {...s(size)} strokeWidth={1.8}><pa
 export const IconPad = ({ size }: P) => <svg {...s(size)} strokeWidth={1.8}><rect x="2" y="7" width="20" height="11" rx="5" /><path d="M7 10.5v4M5 12.5h4" /><circle cx="16" cy="11.5" r="1" /><circle cx="18" cy="13.5" r="1" /></svg>;
 /** Consola de sobremesa: cuerpo con ranura de disco y dos puertos de control. */
 export const IconConsole = ({ size }: P) => <svg {...s(size)} strokeWidth={1.8}><rect x="2.5" y="8" width="19" height="10" rx="2.5" /><path d="M6 11.5h7" /><circle cx="17" cy="11.5" r="1.2" fill="currentColor" stroke="none" /><path d="M6 15h2M10 15h2" /><path d="M5 18v1.5M19 18v1.5" /></svg>;
+export const IconDownload = ({ size }: P) => <svg {...s(size)}><path d="M12 3v12" /><path d="M7 10l5 5 5-5" /><path d="M4 19h16" /></svg>;
 export const IconPower = ({ size }: P) => <svg {...s(size)}><path d="M12 3v8" /><path d="M6.3 6.5a8 8 0 1 0 11.4 0" /></svg>;
 export const IconPeople = ({ size }: P) => <svg {...s(size)} strokeWidth={1.8}><circle cx="8" cy="8" r="3" /><circle cx="16.5" cy="9" r="2.5" /><path d="M2.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5" /><path d="M14 14.5c3 0 7.5 1 7.5 4.5" /></svg>;
 export const IconSun = ({ size }: P) => <svg {...s(size)}><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>;

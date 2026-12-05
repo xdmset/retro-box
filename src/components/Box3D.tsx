@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { fileUrl } from "../api";
+import { api, fileUrl } from "../api";
 import { gameColors } from "./Cover";
 
 /** Grosor de la caja según la consola, como fracción de su altura (estuche de DVD, de CD, caja de cartucho…). */
 const DEPTH: Record<string, number> = { ps2: 0.075, gc: 0.075, wii: 0.075, psp: 0.09, ds: 0.09, ps1: 0.085, md: 0.12, gba: 0.2, snes: 0.19, n64: 0.19, nes: 0.19 };
 
 /** Caja del juego en 3D: frente, contraportada, lomo y cantos. Se gira arrastrando (o con ← →) y gira sola despacio. */
-export function Box3D({ id, title, fmt, front, back, height }: { id: string; title: string; fmt: string; front: string | null; back: string | null; height: number }) {
+export function Box3D({ id, title, fmt, front, back, height, inline }: { id: string; title: string; fmt: string; front: string | null; back: string | null; height: number; inline?: boolean }) {
+  // Lomo real de la caja (LaunchBox), si existe; si no, se dibuja uno con el título.
+  const [spine, setSpine] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setSpine(null);
+    api.gameSpine(id).then((p) => { if (alive) setSpine(p); }).catch(() => {});
+    return () => { alive = false; };
+  }, [id]);
   const [ratio, setRatio] = useState(0.7);
   const [rot, setRot] = useState({ x: -8, y: -28 });
   const drag = useRef<{ x: number; y: number; rx: number; ry: number } | null>(null);
@@ -43,7 +51,7 @@ export function Box3D({ id, title, fmt, front, back, height }: { id: string; tit
 
   return (
     <div
-      className="box3d-stage"
+      className={`box3d-stage${inline ? " inline" : ""}`}
       onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, rx: rot.x, ry: rot.y }; }}
       onPointerMove={(e) => {
         const s = drag.current;
@@ -63,7 +71,7 @@ export function Box3D({ id, title, fmt, front, back, height }: { id: string; tit
         </div>
         {/* Lomo (izquierda) con el título, y canto derecho */}
         <div className="box3d-face box3d-spine" style={{ width: d, height: h, left: (w - d) / 2, transform: `rotateY(-90deg) translateZ(${w / 2}px)`, background: edge, color: c.ink }}>
-          <span>{title}</span>
+          {spine ? <img src={fileUrl(spine) ?? undefined} alt="" draggable={false} className="box3d-spine-img" /> : <span>{title}</span>}
         </div>
         <div className="box3d-face" style={{ width: d, height: h, left: (w - d) / 2, transform: `rotateY(90deg) translateZ(${w / 2}px)`, background: edge }} />
         {/* Arriba y abajo */}

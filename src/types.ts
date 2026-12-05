@@ -46,6 +46,15 @@ export interface Settings {
   lang: "es" | "en";
   /** Última versión abierta (para el aviso de novedades). */
   last_version: string;
+  pad_map: Record<string, Record<string, string>>;
+  /** Caja en la ficha del juego: "2d" (se gira con un botón) o "3d" (gira sola). */
+  box_view: "2d" | "3d";
+  /** Página de descargas que eligió el usuario. */
+  downloads_url: string;
+  /** Descomprimir .zip/.7z de juegos al escanear. */
+  auto_extract: boolean;
+  /** Bajar metadatos, portadas y contraportadas al encontrar juegos nuevos. */
+  auto_fetch: boolean;
 }
 
 export interface Profile {
@@ -65,6 +74,8 @@ export interface Data {
   meta: Record<string, GameMeta>;
   /** Descripciones traducidas al español (id del juego → texto). */
   meta_es: Record<string, string>;
+  /** Juegos con metadatos escritos a mano. */
+  meta_manual: string[];
   /** Calificación y estado de cada juego. */
   user: Record<string, UserGame>;
   /** Historial de sesiones (de la más vieja a la más nueva). */
@@ -101,6 +112,7 @@ export interface GameMeta {
   /** Imágenes en el CDN de LaunchBox (internas; la interfaz las pide con api.gameImages). */
   shots?: string[];
   back?: string | null;
+  spine?: string | null;
 }
 
 export interface SystemDef {

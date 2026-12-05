@@ -95,6 +95,13 @@ export function SettingsScreen() {
             <button role="radio" aria-checked={s.theme === "light"} className={`chip${s.theme === "light" ? " on" : ""}`} onClick={() => save({ theme: "light" })}><IconSun size={15} />{t("Claro")}</button>
           </div>
         </div>
+        <div className="row between setting-row">
+          <span className="col">{t("Caja del juego")}<small className="muted">{t("En 2D se gira con un botón; en 3D gira sola y la puedes arrastrar.")}</small></span>
+          <div className="pill seg" role="radiogroup" aria-label={t("Caja del juego")}>
+            <button role="radio" aria-checked={s.box_view !== "3d"} className={`chip${s.box_view !== "3d" ? " on" : ""}`} onClick={() => save({ box_view: "2d" })}>2D</button>
+            <button role="radio" aria-checked={s.box_view === "3d"} className={`chip${s.box_view === "3d" ? " on" : ""}`} onClick={() => save({ box_view: "3d" })}>3D</button>
+          </div>
+        </div>
         <div className="row between"><span>{t("Líneas de TV en el fondo")}</span><Switch label={t("Líneas de TV")} on={s.scanlines} onChange={(v) => save({ scanlines: v })} /></div>
         <div className="row between"><span>{t("Sonidos de interfaz")}</span><Switch label={t("Sonidos")} on={s.sounds} onChange={(v) => save({ sounds: v })} /></div>
         <div className="row between">
@@ -170,6 +177,18 @@ export function SettingsScreen() {
           <AddFolderButton label={t("Agregar carpeta")} primary={false} />
           <button className="btn pri" disabled={app.scanning || !s.rom_dirs.length} onClick={app.scan}>{app.scanning ? t("Escaneando…") : t("Escanear biblioteca")}</button>
         </div>
+        <div className="row between">
+          <div className="col"><span>{t("Descomprimir juegos automáticamente")}</span><span className="muted small">{t("Los .zip y .7z con juegos de consola se extraen al escanear y se borra el comprimido. Los de arcade se dejan como están.")}</span></div>
+          <Switch label={t("Descomprimir juegos automáticamente")} on={s.auto_extract} onChange={(v) => save({ auto_extract: v })} />
+        </div>
+        <div className="row between">
+          <div className="col"><span>{t("Bajar datos y portadas de los juegos nuevos")}</span><span className="muted small">{t("Descripción, clasificación, portada y contraportada, en cuanto se detecta un juego.")}</span></div>
+          <Switch label={t("Bajar datos y portadas de los juegos nuevos")} on={s.auto_fetch} onChange={(v) => save({ auto_fetch: v })} />
+        </div>
+        <label className="field">
+          <span>{t("Tu página de descargas (se abre con el botón \"Descargar juegos\" de la Biblioteca)")}</span>
+          <input key={s.downloads_url} defaultValue={s.downloads_url} placeholder="https://…" onBlur={(e) => save({ downloads_url: e.target.value.trim() })} />
+        </label>
       </section>
 
       <section className="pill card-s">

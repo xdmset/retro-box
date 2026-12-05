@@ -2,7 +2,7 @@
 // Parámetros en la URL (#a=b&c=d):
 //   s=pantalla  settings · game · options · journal · profile · players · consoles · guide · power · filters · picker · viewer · box3d · online · mapper
 //   l=en (inglés) · t=light (tema claro) · pads=0 (sin control) · new=1 (aviso de novedades) · long=1 (reciente con nombre largo)
-//   g=gXX (juego a abrir con s=game) · shots=ruta1|ruta2 (imágenes para el carrusel)
+//   box=3d (caja 3D en la ficha) · spine=ruta (lomo de la caja) · g=gXX (juego a abrir con s=game) · shots=ruta1|ruta2 (imágenes para el carrusel)
 (function () {
   const params = new URLSearchParams(location.hash.slice(1));
   let snap = null;
@@ -11,6 +11,7 @@
     if (params.get("t") === "light") snap.data.settings.theme = "light";
     if (params.get("l") === "en") snap.data.settings.lang = "en";
     snap.data.settings.last_version = params.get("new") ? "0.0.1" : "999.0.0";
+    if (params.get("box") === "3d") snap.data.settings.box_view = "3d";
     if (params.get("long")) { snap.data.library[1].cover = snap.data.library[0].cover; snap.data.stats.g01.last_played = 9999999999; }
   });
   let cb = 0;
@@ -31,6 +32,7 @@
         case "plugin:app|version": return "999.0.0";
         case "plugin:updater|check": return null;
         case "translator_status": return { ready: false, bytes: 0 };
+        case "game_spine": return params.get("spine") || null;
         case "game_images": return (params.get("shots") || "").split("|").filter(Boolean);
         case "set_game_user": return { rating: args.rating, status: args.status };
         case "netplay_code": return "K7Q2ZP";

@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { fmtAgo, fmtTime } from "../api";
+import { api, fmtAgo, fmtTime } from "../api";
 import { useApp } from "../state";
 import { t } from "../i18n";
 import { Cover, fitHeight, HeroCover } from "../components/Cover";
-import { IconFolder, IconGrid, IconHeart, IconLeft, IconList, IconRight, IconSearch } from "../components/Icons";
+import { IconDownload, IconFolder, IconGrid, IconHeart, IconLeft, IconList, IconRight, IconSearch } from "../components/Icons";
 import type { Game, GameStatus } from "../types";
 import { STATUSES } from "../components/GameUser";
 import { genresEs } from "../components/Meta";
@@ -167,6 +167,10 @@ export function Library() {
         <h2>{t("Biblioteca completa")}</h2>
         <span className="muted">{list.length === 1 ? t("1 juego") : t("{n} juegos", { n: list.length })}</span>
         <button className={`chip${favOnly ? " on" : ""}`} onClick={() => setFavOnly(!favOnly)}><IconHeart size={14} filled />{t("Favoritos")}</button>
+        <button className="chip" title={snap.data.settings.downloads_url || undefined} onClick={async () => {
+          if (!snap.data.settings.downloads_url) { app.toast(t("Escribe el enlace de tu página de descargas en Ajustes → Biblioteca")); app.go("settings"); return; }
+          try { await api.openDownloads(); } catch (e) { app.toast(String(e)); }
+        }}><IconDownload size={14} />{t("Descargar juegos")}</button>
         <button className={`chip${filtersOpen || activeFilters ? " on" : ""}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
           {t("Filtros")}{activeFilters ? <small>{activeFilters}</small> : null}
         </button>

@@ -3,6 +3,7 @@
 mod bios;
 mod controls;
 mod covers;
+mod extract;
 mod emulators;
 mod gamepad;
 mod library;
@@ -99,12 +100,46 @@ fn get_state(state: State<AppState>) -> Snapshot {
     }
 }
 
+/// Pone los metadatos encontrados sin tocar los que el usuario escribió a mano.
+fn merge_meta(d: &mut Data, found: std::collections::HashMap<String, metadata::GameMeta>) {
+    let manual: Vec<(String, metadata::GameMeta)> = d.meta_manual.iter().filter_map(|id| d.meta.get(id).map(|m| (id.clone(), m.clone()))).collect();
+    d.meta = found.into_iter().collect();
+    d.meta.extend(manual);
+}
+
+#[derive(Clone, Serialize)]
+struct ExtractProgress {
+    done: usize,
+    total: usize,
+    name: String,
+}
+
 #[tauri::command]
 async fn scan_library(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Game>, String> {
     let (roots, prev, own, use_own) = {
         let d = state.data.lock().unwrap();
         (d.settings.rom_dirs.clone(), d.library.clone(), d.settings.own_covers_dir.clone(), d.settings.covers.own)
     };
+    // Primero se descomprimen los juegos que llegaron en .zip/.7z (si está activado).
+    if state.data.lock().unwrap().settings.auto_extract {
+        let (roots2, app2) = (roots.clone(), app.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let list = extract::find_archives(&roots2);
+            let total = list.len();
+            for (k, a) in list.iter().enumerate() {
+                let name = a.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let _ = app2.emit("extract-progress", ExtractProgress { done: k, total, name });
+                if let Err(e) = extract::extract(a) {
+                    eprintln!("No se pudo descomprimir {}: {e}", a.display());
+                }
+            }
+            if total > 0 {
+                let _ = app2.emit("extract-progress", ExtractProgress { done: total, total, name: String::new() });
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
     let dir = state.dir.clone();
     let games = tauri::async_runtime::spawn_blocking(move || library::scan(&roots, &prev, &dir, own.as_deref(), use_own))
         .await
@@ -119,7 +154,7 @@ async fn scan_library(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<
     let mut d = state.data.lock().unwrap();
     d.library = games.clone();
     if let Some(m) = meta {
-        d.meta = m.into_iter().collect();
+        merge_meta(&mut d, m);
     }
     allow_dirs(&app, &d.settings, &state.dir);
     state.save(&d)?;
@@ -418,6 +453,43 @@ fn set_game_user(state: State<AppState>, id: String, rating: f32, status: String
     Ok(u)
 }
 
+/// Metadatos escritos a mano (`None` = volver a los de LaunchBox).
+#[tauri::command]
+fn set_game_meta(state: State<AppState>, id: String, meta: Option<metadata::GameMeta>) -> Result<(), String> {
+    let mut d = state.data.lock().unwrap();
+    match meta {
+        Some(m) => {
+            d.meta.insert(id.clone(), m);
+            d.meta_manual.insert(id.clone());
+            d.meta_es.remove(&id);
+        }
+        None => {
+            d.meta_manual.remove(&id);
+            d.meta.remove(&id);
+        }
+    }
+    state.save(&d)
+}
+
+/// Lomo de la caja (ruta local; se descarga de LaunchBox la primera vez).
+#[tauri::command]
+async fn game_spine(state: State<'_, AppState>, id: String) -> Result<Option<String>, String> {
+    let file = state.data.lock().unwrap().meta.get(&id).and_then(metadata::spine_file);
+    let Some(f) = file else { return Ok(None) };
+    Ok(metadata::local_images(&state.dir, &[f]).await.into_iter().next())
+}
+
+/// Abre en el navegador la página de descargas que el usuario guardó en Ajustes.
+#[tauri::command]
+fn open_downloads(state: State<AppState>) -> Result<(), String> {
+    let url = state.data.lock().unwrap().settings.downloads_url.trim().to_string();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Primero escribe el enlace de tu página de descargas en Ajustes.".into());
+    }
+    let r = if cfg!(windows) { Command::new("cmd").args(["/C", "start", "", &url]).spawn() } else { Command::new("xdg-open").arg(&url).spawn() };
+    r.map(|_| ()).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+}
+
 /// Imágenes del juego (capturas, título, fondo) como rutas locales; descarga las que falten.
 #[tauri::command]
 async fn game_images(state: State<'_, AppState>, id: String) -> Result<Vec<String>, String> {
@@ -446,7 +518,7 @@ async fn ensure_meta(app: &AppHandle, state: &AppState, ids: &[String]) -> Resul
     let all = state.data.lock().unwrap().library.clone();
     let found = tauri::async_runtime::spawn_blocking(move || metadata::match_games(&dir, &all)).await.map_err(|e| e.to_string())??;
     let mut d = state.data.lock().unwrap();
-    d.meta = found.into_iter().collect();
+    merge_meta(&mut d, found);
     state.save(&d)
 }
 
@@ -696,7 +768,7 @@ async fn download_metadata(app: AppHandle, state: State<'_, AppState>, force: Op
     let mut d = state.data.lock().unwrap();
     let total = d.library.len();
     let n = found.len();
-    d.meta = found.into_iter().collect();
+    merge_meta(&mut d, found);
     state.save(&d)?;
     Ok(MetaSummary { found: n, total })
 }
@@ -899,6 +971,9 @@ pub fn run() {
             pad_map_get,
             pad_map_set,
             set_game_user,
+            set_game_meta,
+            game_spine,
+            open_downloads,
             game_images,
             download_back,
             download_missing_backs,

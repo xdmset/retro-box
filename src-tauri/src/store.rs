@@ -101,6 +101,14 @@ pub struct Settings {
     pub last_version: String,
     /// Botones asignados a mano por emulador: emulador → botón de la consola → botón físico ("A", "LB"…).
     pub pad_map: BTreeMap<String, BTreeMap<String, String>>,
+    /// Cómo se ve la caja en la ficha del juego: "2d" (se gira con un botón) o "3d" (gira sola).
+    pub box_view: String,
+    /// Página de descargas que el usuario elige (se abre en el navegador). Vacío = sin botón.
+    pub downloads_url: String,
+    /// Descomprimir los .zip/.7z de juegos de consola al escanear (y borrar el comprimido).
+    pub auto_extract: bool,
+    /// Al encontrar juegos nuevos, bajar sus metadatos, portadas y contraportadas.
+    pub auto_fetch: bool,
 }
 
 impl Default for Settings {
@@ -118,6 +126,10 @@ impl Default for Settings {
             lang: "es".into(),
             last_version: String::new(),
             pad_map: BTreeMap::new(),
+            box_view: "2d".into(),
+            downloads_url: String::new(),
+            auto_extract: true,
+            auto_fetch: true,
         }
     }
 }
@@ -151,6 +163,9 @@ pub struct Data {
     /// Descripciones traducidas al español (id del juego → texto), hechas con el traductor sin internet.
     #[serde(default)]
     pub meta_es: BTreeMap<String, String>,
+    /// Juegos cuyos metadatos escribió el usuario a mano: las descargas no los cambian.
+    #[serde(default)]
+    pub meta_manual: BTreeSet<String>,
     /// Calificación y estado de cada juego (id → datos).
     #[serde(default)]
     pub user: BTreeMap<String, UserGame>,

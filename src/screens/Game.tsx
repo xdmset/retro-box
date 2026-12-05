@@ -11,6 +11,8 @@ import { GameMetaBlock, useMetaDownload } from "../components/Meta";
 import { CoverPicker } from "../components/CoverPicker";
 import { CoverViewer } from "../components/CoverViewer";
 import { OnlineDialog } from "../components/Online";
+import { Box3D } from "../components/Box3D";
+import { MetaEditor } from "../components/MetaEditor";
 import { Rating, ShotCarousel, StatusPicker } from "../components/GameUser";
 
 function fmtSize(b: number): string {
@@ -27,6 +29,7 @@ export function GameScreen() {
   const [viewer, setViewer] = useState<"front" | "back" | null>(null);
   const [shot, setShot] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
+  const [editMeta, setEditMeta] = useState(false);
   const viewerRef = useRef(false);
   viewerRef.current = viewer !== null;
   const g = app.current;
@@ -127,6 +130,11 @@ export function GameScreen() {
   return (
     <div className="game">
       <div className="game-left">
+        {app.snap.data.settings.box_view === "3d" ? (
+          <div className="box3d-inline" title={t("Ver en grande")} onDoubleClick={() => setViewer("front")}>
+            <Box3D id={g.id} title={g.title} fmt={fmt} front={g.cover} back={g.back} height={h} inline />
+          </div>
+        ) : (<>
         <div
           className={`flip-stage${(flipped ? g.back : g.cover) ? " zoomable" : ""}`}
           title={(flipped ? g.back : g.cover) ? t("Ver en grande") : undefined}
@@ -157,6 +165,7 @@ export function GameScreen() {
           </div>
         </div>
         <button className="btn" onClick={() => setFlipped(!flipped)}><IconFlip size={18} />{flipped ? t("Ver portada") : t("Girar la caja")}</button>
+        </>)}
         {dragging && <div className="drop-hint">{flipped ? t("Suelta la imagen para usarla como contraportada") : t("Suelta la imagen para usarla como portada")}</div>}
       </div>
 
@@ -171,7 +180,7 @@ export function GameScreen() {
         <div className="row wrap">
           <button className="btn pri big" data-autofocus onClick={() => app.launch(g.id)}><IconPlay size={16} />{t("Jugar")}</button>
           <button className="btn big" onClick={() => app.toggleFav(g.id)}><span style={{ color: "#FF5FA2", display: "inline-flex" }}><IconHeart size={18} filled={fav} /></span>{fav ? t("En favoritos") : t("Favorito")}</button>
-          <button className="btn big" onClick={() => setOnline(true)}>{t("Jugar en línea")}</button>
+          {(app.snap.data.meta?.[g.id]?.players ?? 2) > 1 && <button className="btn big" onClick={() => setOnline(true)}>{t("Jugar en línea")}</button>}
           <button className="btn big" onClick={() => setOptsOpen(true)}>{t("Opciones del juego")}</button>
         </div>
         <div className="mine">
@@ -204,6 +213,7 @@ export function GameScreen() {
         </div>
       )}
       {viewer && <CoverViewer id={g.id} fmt={fmt} front={g.cover} back={g.back} start={viewer} title={g.title} onClose={() => setViewer(null)} />}
+      {editMeta && <MetaEditor game={g} onClose={() => setEditMeta(false)} />}
       {online && <OnlineDialog game={g} onClose={() => setOnline(false)} />}
       {picker && <CoverPicker game={g} onClose={() => setPicker(false)} />}
 
@@ -227,6 +237,12 @@ export function GameScreen() {
               <button className="chip" onClick={() => pick("back")}>{t("Elegir contraportada")}</button>
               {!g.back && <button className="chip" disabled={backBusy} onClick={fetchBack}>{backBusy ? t("Buscando…") : t("Descargar de LaunchBox")}</button>}
               {g.back && <button className="chip" onClick={() => setImage("back", null)}>{t("Quitar")}</button>}
+            </div>
+          </div>
+          <div className="opt-group">
+            <h4>{t("Datos del juego")}</h4>
+            <div className="row wrap">
+              <button className="chip" onClick={() => { setOptsOpen(false); setEditMeta(true); }}>{t("Editar datos del juego")}</button>
             </div>
           </div>
           <div className="opt-group">
