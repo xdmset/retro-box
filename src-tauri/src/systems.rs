@@ -46,10 +46,45 @@ pub const SYSTEMS: &[SystemDef] = &[
     SystemDef { id: "ps1", label: "PS1", family: "PlayStation", handheld: false, fmt: "ps1", exts: &["cue", "m3u"], folders: &["ps1", "psx", "playstation", "playstation1", "sonyplaystation"], libretro: "Sony - PlayStation", emulator: "retroarch_psx", ares_system: "PlayStation" },
     SystemDef { id: "ps2", label: "PS2", family: "PlayStation", handheld: false, fmt: "ps2", exts: &[], folders: &["ps2", "playstation2", "sonyplaystation2"], libretro: "Sony - PlayStation 2", emulator: "pcsx2", ares_system: "" },
     SystemDef { id: "psp", label: "PSP", family: "PlayStation", handheld: true, fmt: "psp", exts: &["cso"], folders: &["psp", "playstationportable", "sonypsp"], libretro: "Sony - PlayStation Portable", emulator: "ppsspp", ares_system: "" },
+    SystemDef { id: "ps3", label: "PS3", family: "PlayStation", handheld: false, fmt: "ps3", exts: &[], folders: &["ps3", "playstation3", "sonyplaystation3"], libretro: "Sony - PlayStation 3", emulator: "rpcs3", ares_system: "" },
+    SystemDef { id: "n3ds", label: "3DS", family: "Nintendo", handheld: true, fmt: "n3ds", exts: &["3ds", "cci", "cxi", "cia", "3dsx", "z3ds", "zcci", "zcxi", "zcia", "z3dsx"], folders: &["3ds", "n3ds", "nintendo3ds"], libretro: "Nintendo - Nintendo 3DS", emulator: "azahar", ares_system: "" },
+    SystemDef { id: "wiiu", label: "WII U", family: "Nintendo", handheld: false, fmt: "wiiu", exts: &["wua", "wux", "wud", "wuhb", "rpx"], folders: &["wiiu", "nintendowiiu"], libretro: "Nintendo - Wii U", emulator: "cemu", ares_system: "" },
+    SystemDef { id: "dc", label: "DREAMCAST", family: "SEGA", handheld: false, fmt: "dc", exts: &["cdi", "gdi"], folders: &["dc", "dreamcast", "segadreamcast"], libretro: "Sega - Dreamcast", emulator: "retroarch_dc", ares_system: "" },
+    SystemDef { id: "saturn", label: "SATURN", family: "SEGA", handheld: false, fmt: "saturn", exts: &[], folders: &["saturn", "segasaturn", "ss"], libretro: "Sega - Saturn", emulator: "retroarch_saturn", ares_system: "" },
+    SystemDef { id: "naomi", label: "NAOMI", family: "Arcade", handheld: false, fmt: "arcade", exts: &["lst"], folders: &["naomi", "naomi2", "atomiswave"], libretro: "Sega - Naomi", emulator: "retroarch_dc", ares_system: "" },
+    SystemDef { id: "neogeo", label: "NEO GEO", family: "Arcade", handheld: false, fmt: "arcade", exts: &[], folders: &["neogeo", "neogeomvs", "neogeoaes", "snkneogeo"], libretro: "SNK - Neo Geo", emulator: "retroarch_mame", ares_system: "" },
+    SystemDef { id: "cps1", label: "CPS-1", family: "Arcade", handheld: false, fmt: "arcade", exts: &[], folders: &["cps1", "cps"], libretro: "MAME", emulator: "retroarch_mame", ares_system: "" },
+    SystemDef { id: "cps2", label: "CPS-2", family: "Arcade", handheld: false, fmt: "arcade", exts: &[], folders: &["cps2"], libretro: "MAME", emulator: "retroarch_mame", ares_system: "" },
+    SystemDef { id: "cps3", label: "CPS-3", family: "Arcade", handheld: false, fmt: "arcade", exts: &[], folders: &["cps3"], libretro: "MAME", emulator: "retroarch_mame", ares_system: "" },
+    SystemDef { id: "xbox", label: "XBOX", family: "Microsoft", handheld: false, fmt: "xbox", exts: &["xiso"], folders: &["xbox", "xboxoriginal", "ogxbox", "microsoftxbox"], libretro: "Microsoft - Xbox", emulator: "xemu", ares_system: "" },
+    SystemDef { id: "x360", label: "XBOX 360", family: "Microsoft", handheld: false, fmt: "x360", exts: &["xex"], folders: &["xbox360", "x360", "microsoftxbox360"], libretro: "Microsoft - Xbox 360", emulator: "xenia", ares_system: "" },
 ];
 
 /// Extensiones que pueden ser de varias consolas: se decide por carpeta o leyendo el archivo.
 pub const AMBIGUOUS: &[&str] = &["iso", "bin", "chd", "rvz", "img", "pbp"];
+
+/// Juegos de arcade de MAME: nombre del set (el .zip) → [sistema, título]. Generado con scripts/arcade-sets.py.
+#[derive(serde::Deserialize)]
+struct ArcadeList {
+    bios: Vec<String>,
+    sets: std::collections::HashMap<String, (String, String)>,
+}
+
+fn arcade() -> &'static ArcadeList {
+    static LIST: std::sync::OnceLock<ArcadeList> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| serde_json::from_str(include_str!("arcade_sets.json")).expect("arcade_sets.json válido"))
+}
+
+/// Si el nombre (sin extensión) es un set de arcade conocido: (sistema, título).
+pub fn arcade_set(stem: &str) -> Option<(&'static str, &'static str)> {
+    let a = arcade();
+    a.sets.get(&stem.to_ascii_lowercase()).map(|(s, t)| (by_id(s).map(|d| d.id).unwrap_or("cps1"), t.as_str()))
+}
+
+/// ¿Es un BIOS de arcade (neogeo.zip, naomi.zip…)? No se muestran como juegos.
+pub fn is_arcade_bios(stem: &str) -> bool {
+    arcade().bios.iter().any(|b| b.eq_ignore_ascii_case(stem))
+}
 
 pub fn by_id(id: &str) -> Option<&'static SystemDef> {
     SYSTEMS.iter().find(|s| s.id == id)
@@ -102,6 +137,20 @@ fn sniff(path: &Path, ext: &str, size: u64) -> Option<&'static str> {
             }
         }
         "iso" | "img" => {
+            // Xbox / Xbox 360: "MICROSOFT*XBOX*MEDIA" 0x10000 bytes después del inicio de la partición del juego.
+            const XMEDIA: &[u8] = b"MICROSOFT*XBOX*MEDIA";
+            if read_at(&mut f, 0x10000, 20).as_deref() == Some(XMEDIA) {
+                return Some("xbox");
+            }
+            for off in [0xFD90000u64, 0x2080000, 0x20600] {
+                if read_at(&mut f, off + 0x10000, 20).as_deref() == Some(XMEDIA) {
+                    return Some("x360");
+                }
+            }
+            // Wii U (imagen .wud con otra extensión).
+            if read_at(&mut f, 0x10000, 4).as_deref() == Some(&[0xCC, 0x54, 0x9E, 0xB9][..]) {
+                return Some("wiiu");
+            }
             if let Some(h) = read_at(&mut f, 0, 0x20) {
                 if h[0x18..0x1C] == [0x5D, 0x1C, 0x9E, 0xA3] {
                     return Some("wii");
@@ -134,16 +183,70 @@ fn sniff(path: &Path, ext: &str, size: u64) -> Option<&'static str> {
                 None
             }
         }
-        "chd" => Some(if size > 1024 * 1024 * 1024 { "ps2" } else { "ps1" }),
+        "chd" => {
+            // CHD v5: la primera entrada de metadatos (offset en 0x30) dice el tipo de disco.
+            let h = read_at(&mut f, 0, 0x38)?;
+            if &h[0..8] != b"MComprHD" {
+                return None;
+            }
+            let meta = u64::from_be_bytes(h[0x30..0x38].try_into().ok()?);
+            let tag = read_at(&mut f, meta, 4).unwrap_or_default();
+            match tag.as_slice() {
+                b"CHGD" => Some("dc"),
+                b"DVD " => Some("ps2"),
+                // CD (PS1 o Saturn): sin descomprimir no se distingue; por tamaño, PS1 o PS2 como antes.
+                _ => Some(if size > 1024 * 1024 * 1024 { "ps2" } else { "ps1" }),
+            }
+        }
         "pbp" => Some("psp"),
         _ => None,
     }
+}
+
+/// Un .cue puede ser de PS1, Saturn o Dreamcast: se lee la cabecera de su primera pista.
+fn sniff_cue(path: &Path) -> &'static str {
+    let Ok(text) = std::fs::read_to_string(path) else { return "ps1" };
+    if text.contains("HIGH-DENSITY AREA") {
+        return "dc";
+    }
+    let first = text.lines().find_map(|l| {
+        let l = l.trim();
+        l.strip_prefix("FILE ").map(|r| r.trim_start_matches('"').split('"').next().unwrap_or("").to_string())
+    });
+    let Some(bin) = first.map(|f| path.with_file_name(f)) else { return "ps1" };
+    let Ok(mut f) = File::open(bin) else { return "ps1" };
+    // Saturn: "SEGA SEGASATURN " al inicio de la pista (+0x10 en sectores de 2352 bytes).
+    for off in [0x10u64, 0] {
+        if let Some(h) = read_at(&mut f, off, 16) {
+            if &h == b"SEGA SEGASATURN " {
+                return "saturn";
+            }
+            if &h == b"SEGA SEGAKATANA " {
+                return "dc";
+            }
+        }
+    }
+    "ps1"
 }
 
 /// Decide de qué consola es un archivo. Devuelve `None` si no es un juego reconocido.
 pub fn detect(path: &Path, root: &Path, size: u64) -> Option<&'static SystemDef> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     let folder = from_folders(path, root);
+    // Arcade: los juegos son .zip/.7z con el nombre del set de MAME (sf2.zip, kof98.zip…).
+    if ext == "zip" || ext == "7z" {
+        let stem = path.file_stem()?.to_str()?;
+        if is_arcade_bios(stem) {
+            return None;
+        }
+        if let Some((sys, _)) = arcade_set(stem) {
+            return by_id(sys);
+        }
+        return folder.filter(|f| f.family == "Arcade");
+    }
+    if ext == "cue" && folder.is_none() {
+        return by_id(sniff_cue(path));
+    }
     if let Some(sys) = SYSTEMS.iter().find(|s| s.exts.contains(&ext.as_str())) {
         // La extensión manda, salvo en ".cue"/".m3u" dentro de una carpeta de otra consola de disco.
         if (ext == "cue" || ext == "m3u") && folder.is_some() {

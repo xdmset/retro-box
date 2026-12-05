@@ -135,6 +135,12 @@ export interface EmuInfo {
   found: string | null;
   /** ID de Flatpak (solo Linux), para ofrecer instalarlo si falta. */
   flatpak: string | null;
+  /** Retro Box puede descargarlo desde Ajustes. */
+  downloadable: boolean;
+  /** Núcleo de libretro (variantes de RetroArch); vacío en los demás. */
+  core: string;
+  /** El núcleo está descargado. */
+  core_ok: boolean;
 }
 
 export interface Snapshot {
@@ -149,14 +155,16 @@ export interface Snapshot {
 
 export interface BiosSlot {
   label: string;
-  /** "ok": BIOS de esa región · "respaldo": usa la de otra región · "falta" */
-  status: "ok" | "respaldo" | "falta";
+  /** "ok": BIOS de esa región · "respaldo": usa la de otra región · "falta" · "opcional": falta, pero no es obligatoria */
+  status: "ok" | "respaldo" | "falta" | "opcional";
   detail: string;
 }
 
 export interface BiosStatus {
   ps1: BiosSlot[];
   ps2: BiosSlot[];
+  /** Saturn, Dreamcast, Naomi, Neo Geo y Xbox. */
+  others: { id: string; name: string; slots: BiosSlot[] }[];
 }
 
 export interface Shot {

@@ -4,22 +4,26 @@ import { useApp } from "../state";
 import { t } from "../i18n";
 
 // Ilustraciones propias por tipo de consola (sin logotipos ni diseños de marca).
-function Art({ kind }: { kind: "cart" | "disc" | "hand" | "dual" | "wide" }) {
+type ArtKind = "cart" | "disc" | "hand" | "dual" | "wide" | "cabinet";
+function Art({ kind }: { kind: ArtKind }) {
   const p = { width: 132, height: 96, viewBox: "0 0 120 90", fill: "none", stroke: "currentColor", strokeWidth: 2.5, "aria-hidden": true };
   switch (kind) {
     case "cart": return <svg {...p}><rect x="36" y="14" width="48" height="32" rx="3" fill="currentColor" fillOpacity=".25" /><rect x="44" y="20" width="32" height="16" rx="2" /><rect x="10" y="42" width="100" height="36" rx="8" fill="currentColor" fillOpacity=".15" /><path d="M22 66h22" /><circle cx="88" cy="60" r="4" fill="currentColor" /><circle cx="98" cy="60" r="4" /></svg>;
     case "disc": return <svg {...p}><circle cx="60" cy="28" r="22" fill="currentColor" fillOpacity=".2" /><circle cx="60" cy="28" r="6" /><rect x="10" y="50" width="100" height="28" rx="8" fill="currentColor" fillOpacity=".15" /><path d="M22 64h40" /><circle cx="94" cy="64" r="4" fill="currentColor" /></svg>;
     case "hand": return <svg {...p}><rect x="8" y="20" width="104" height="54" rx="24" fill="currentColor" fillOpacity=".15" /><rect x="38" y="30" width="44" height="32" rx="3" fill="currentColor" fillOpacity=".3" /><path d="M22 40v14M15 47h14" /><circle cx="94" cy="43" r="4" fill="currentColor" /><circle cx="102" cy="51" r="4" fill="currentColor" /></svg>;
     case "dual": return <svg {...p}><rect x="26" y="4" width="68" height="38" rx="6" fill="currentColor" fillOpacity=".15" /><rect x="38" y="10" width="44" height="26" rx="2" fill="currentColor" fillOpacity=".3" /><rect x="26" y="46" width="68" height="40" rx="6" fill="currentColor" fillOpacity=".15" /><rect x="42" y="52" width="36" height="26" rx="2" fill="currentColor" fillOpacity=".3" /></svg>;
+    case "cabinet": return <svg {...p}><path d="M38 4h44v82H38z" fill="currentColor" fillOpacity=".15" /><rect x="44" y="12" width="32" height="24" rx="2" fill="currentColor" fillOpacity=".3" /><path d="M38 44h44l6 10H32z" /><path d="M48 50v-5" /><circle cx="48" cy="44" r="3" fill="currentColor" /><circle cx="66" cy="49" r="2.5" fill="currentColor" /><circle cx="74" cy="49" r="2.5" fill="currentColor" /></svg>;
     case "wide": return <svg {...p}><rect x="4" y="24" width="112" height="44" rx="22" fill="currentColor" fillOpacity=".15" /><rect x="30" y="30" width="60" height="32" rx="3" fill="currentColor" fillOpacity=".3" /><path d="M14 46h10M19 41v10" /><circle cx="102" cy="42" r="3" fill="currentColor" /><circle cx="102" cy="52" r="3" fill="currentColor" /></svg>;
   }
 }
 
-const KIND: Record<string, "cart" | "disc" | "hand" | "dual" | "wide"> = {
+const KIND: Record<string, ArtKind> = {
   nes: "cart", snes: "cart", n64: "cart", md: "cart", gc: "disc", wii: "disc", ps1: "disc", ps2: "disc", gb: "hand", gbc: "hand", gba: "hand", nds: "dual", psp: "wide",
+  ps3: "disc", n3ds: "dual", wiiu: "wide", dc: "disc", saturn: "disc", xbox: "disc", x360: "disc", naomi: "cabinet", neogeo: "cabinet", cps1: "cabinet", cps2: "cabinet", cps3: "cabinet",
 };
 const COLOR: Record<string, string> = {
   nes: "#E8C547", snes: "#5CE1E6", n64: "#E8D27A", md: "#FFB547", gc: "#9C8CFF", wii: "#FF5FA2", ps1: "#C2364F", ps2: "#FF5FA2", gb: "#7BE495", gbc: "#B6E35C", gba: "#FF6B4A", nds: "#FF5FA2", psp: "#B6E35C",
+  ps3: "#5CE1E6", n3ds: "#FF6B4A", wiiu: "#5CE1E6", dc: "#FFB547", saturn: "#9C8CFF", xbox: "#7BE495", x360: "#B6E35C", naomi: "#FF5FA2", neogeo: "#FFB547", cps1: "#E8C547", cps2: "#5CE1E6", cps3: "#FF6B4A",
 };
 
 export function Consoles() {

@@ -9,6 +9,8 @@
 // Necesita 7-Zip en el PATH (7z, 7za o 7zz). Si existe GITHUB_TOKEN se usa para no topar el límite de la API.
 // Cada emulador guarda su versión en emulators/<clave>/.version; si ya está la última, no se vuelve a bajar.
 // En Linux, ares y Dolphin no publican binarios portables: Retro Box los instala con Flatpak desde Ajustes.
+// Los pesados (núcleo de MAME ~300 MB, RPCS3, Azahar, Cemu) no van en el instalador: se bajan desde Ajustes
+// (src-tauri/src/standalone.rs) para que las actualizaciones no pesen de más.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -123,6 +125,9 @@ async function unpackExe(src, dir, name, test) {
   fs.rmSync(work, { recursive: true, force: true });
 }
 
+// Núcleos de libretro que van junto a RetroArch: PS1 (Beetle PSX HW), Saturn (Beetle Saturn) y Dreamcast/Naomi (Flycast).
+const CORES = ["mednafen_psx_hw_libretro", "mednafen_saturn_libretro", "flycast_libretro"];
+
 // ---------- emuladores ----------
 // Cada uno: clave (carpeta), nombre, licencia, código fuente y cómo instalarlo en cada sistema.
 
@@ -142,7 +147,7 @@ const EMULATORS = [
     windows: { get: () => github("ares-emulator/ares", /^ares-windows-x64\.zip$/), install: async (s, d) => extract(await download(s.url, s.file), d) },
   },
   {
-    key: "retroarch_psx", name: "RetroArch + Beetle PSX HW", license: "GPL-3.0 (RetroArch) · GPL-2.0 (Beetle PSX)", source: "https://github.com/libretro/RetroArch · https://github.com/libretro/beetle-psx-libretro",
+    key: "retroarch_psx", name: "RetroArch + Beetle PSX HW + Beetle Saturn + Flycast", license: "GPL-3.0 (RetroArch) · GPL-2.0 (Beetle PSX, Beetle Saturn, Flycast)", source: "https://github.com/libretro/RetroArch · https://github.com/libretro/beetle-psx-libretro · https://github.com/libretro/beetle-saturn-libretro · https://github.com/flyinghead/flycast",
     windows: {
       get: () => retroarch("windows"),
       install: async (s, d) => {
@@ -152,7 +157,7 @@ const EMULATORS = [
         if (!exe) throw new Error("No encontré retroarch.exe");
         const cores = path.join(path.dirname(exe), "cores");
         fs.mkdirSync(cores, { recursive: true });
-        extract(await download("https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_psx_hw_libretro.dll.zip", "beetle-psx-hw-windows.zip"), cores);
+        for (const core of CORES) extract(await download(`https://buildbot.libretro.com/nightly/windows/x86_64/latest/${core}.dll.zip`, `${core}-windows.zip`), cores);
       },
     },
     linux: {
@@ -172,7 +177,7 @@ const EMULATORS = [
         fs.rmSync(work, { recursive: true, force: true });
         const cores = path.join(d, "cores");
         fs.mkdirSync(cores, { recursive: true });
-        extract(await download("https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_psx_hw_libretro.so.zip", "beetle-psx-hw-linux.zip"), cores);
+        for (const core of CORES) extract(await download(`https://buildbot.libretro.com/nightly/linux/x86_64/latest/${core}.so.zip`, `${core}-linux.zip`), cores);
       },
     },
   },
@@ -194,6 +199,20 @@ const EMULATORS = [
     key: "melonds", name: "melonDS", license: "GPL-3.0", source: "https://github.com/melonDS-emu/melonDS",
     windows: { get: () => github("melonDS-emu/melonDS", /-windows-x86_64\.zip$/), install: async (s, d) => extract(await download(s.url, s.file), d) },
     linux: { get: () => github("melonDS-emu/melonDS", /-appimage-x86_64\.zip$/), install: (s, d) => unpackExe(s, d, "melonDS", (n) => n.endsWith(".AppImage")) },
+  },
+  {
+    key: "xemu", name: "xemu", license: "GPL-2.0", source: "https://github.com/xemu-project/xemu",
+    windows: { get: () => github("xemu-project/xemu", /^xemu-[\d.]+-windows-x86_64\.zip$/), install: async (s, d) => extract(await download(s.url, s.file), d) },
+    linux: { get: () => github("xemu-project/xemu", /^xemu-[\d.]+-x86_64\.AppImage$/), install: async (s, d) => place(await download(s.url, s.file), d, "xemu") },
+  },
+  {
+    key: "xenia", name: "Xenia Canary", license: "BSD-3-Clause", source: "https://github.com/xenia-canary/xenia-canary",
+    windows: { get: () => github("xenia-canary/xenia-canary", /^xenia_canary_windows\.7z$/), install: async (s, d) => extract(await download(s.url, s.file), d) },
+    linux: {
+      get: () => github("xenia-canary/xenia-canary", /^xenia_canary_linux\.AppImage$/),
+      // portable.txt: guarda la configuración junto al programa, como en Windows.
+      install: async (s, d) => { place(await download(s.url, s.file), d, "xenia_canary"); fs.writeFileSync(path.join(d, "portable.txt"), ""); },
+    },
   },
 ];
 

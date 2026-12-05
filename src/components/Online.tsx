@@ -144,6 +144,66 @@ export function OnlineDialog({ game, onClose }: { game: Game; onClose: () => voi
         ]} />
       </>
     );
+  } else if (key === "retroarch_dc" || key === "retroarch_saturn" || key === "retroarch_mame") {
+    body = (
+      <>
+        <p className="muted small">{t("Estos juegos se abren con RetroArch, que tiene juego en red propio. Todavía no está probado con estos núcleos, así que puede fallar en algunos juegos.")}</p>
+        <Steps items={[
+          t("Los dos necesitan el mismo archivo del juego (y la misma BIOS, si la consola la usa)."),
+          t("Anfitrión: abre el juego, presiona F1 para el menú de RetroArch → Juego en red (Netplay) → Hospedar (Host)."),
+          t("Amigo: abre el mismo juego, F1 → Juego en red → Actualizar lista de salas (Refresh Netplay Host List) y elige la sala del anfitrión."),
+          t("En arcade, CPS-3 y Naomi pesan más; si se traba, prueben con un juego de Neo Geo o CPS-2."),
+        ]} />
+      </>
+    );
+  } else if (key === "xemu") {
+    body = (
+      <>
+        <p className="muted small">{t("xemu juega en línea como si las dos Xbox estuvieran conectadas con cable (System Link), en juegos como Halo, Crimson Skies o Star Wars Battlefront.")}</p>
+        <Steps items={[
+          t("Los dos se unen a la misma red virtual gratuita (ZeroTier, Tailscale o Radmin VPN)."),
+          t("En xemu: Máquina → Red (Machine → Network): actívala, elige \"UDP Tunnel\" y en la dirección remota escribe la IP de tu amigo en la red virtual (puerto 9368). Tu amigo hace lo mismo con la tuya."),
+          t("Abran el juego y entren a su modo System Link / LAN."),
+        ]} />
+        {emu?.found && <button className="btn pri" onClick={openEmu}>{t("Abrir xemu")}</button>}
+      </>
+    );
+  } else if (key === "rpcs3") {
+    body = (
+      <>
+        <p className="muted small">{t("RPCS3 se conecta a RPCN, un servidor gratuito que revive el modo en línea de algunos juegos de PS3.")}</p>
+        <Steps items={[
+          t("Los dos: abren RPCS3 → Configuración → RPCN y crean una cuenta (llega un código a su correo)."),
+          t("En Configuración → Red, pongan el estado de red en \"Conectado\" y PSN en \"RPCN\"."),
+          t("Abran el juego y entren a su modo en línea. Revisen en la lista de compatibilidad de RPCN cuáles juegos funcionan."),
+        ]} />
+        {emu?.found && <button className="btn pri" onClick={openEmu}>{t("Abrir RPCS3")}</button>}
+      </>
+    );
+  } else if (key === "azahar") {
+    body = (
+      <>
+        <p className="muted small">{t("Azahar simula el modo inalámbrico local de la 3DS con salas por internet (Pokémon, Monster Hunter, Mario Kart 7…).")}</p>
+        <Steps items={[
+          t("Anfitrión: abre el juego y ve a Multijugador → Crear sala (Multiplayer → Host Room). Pon un nombre y, si quieres, contraseña."),
+          t("Amigo: Multijugador → Buscar salas públicas (Browse Public Game Lobby) y entra a la sala del anfitrión."),
+          t("Dentro del juego usen su modo inalámbrico local, como si estuvieran en el mismo cuarto."),
+        ]} />
+        {emu?.found && <button className="btn pri" onClick={openEmu}>{t("Abrir Azahar")}</button>}
+      </>
+    );
+  } else if (key === "cemu") {
+    body = (
+      <>
+        <p className="muted small">{t("Cemu se conecta a Pretendo Network, que revive el modo en línea de Wii U (Mario Kart 8, Splatoon…). Necesita archivos de tu propia Wii U.")}</p>
+        <Steps items={[
+          t("Saca de tu Wii U los archivos de cuenta y de sistema con la guía de Cemu (\"Online play\"), y ponlos en Cemu."),
+          t("En Cemu: Opciones → Ajustes generales → Cuenta, elige tu cuenta y \"Pretendo\" como servicio."),
+          t("Abran el juego y usen su modo en línea normal."),
+        ]} />
+        {emu?.found && <button className="btn pri" onClick={openEmu}>{t("Abrir Cemu")}</button>}
+      </>
+    );
   } else {
     body = (
       <p className="muted">

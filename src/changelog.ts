@@ -4,6 +4,20 @@ import { tk } from "./i18n";
 // al mostrarse; su inglés va en i18n/en.ts. La más nueva va primero.
 export const CHANGELOG: { version: string; items: string[] }[] = [
   {
+    version: "0.1.8",
+    items: [
+      tk("12 consolas nuevas: Dreamcast, Saturn, Naomi, Neo Geo, CPS-1, CPS-2, CPS-3, Xbox, Xbox 360, PS3, 3DS y Wii U (todas con emuladores de código abierto)."),
+      tk("Los emuladores grandes (MAME, RPCS3, Azahar, Cemu) se descargan con un botón en Ajustes → Emuladores."),
+      tk("Los juegos de arcade se reconocen por el nombre de su .zip (sf2.zip, kof98.zip…) y muestran su título real."),
+      tk("BIOS de Saturn, Dreamcast, Naomi, Neo Geo y Xbox, y firmware de PS3, desde Ajustes → BIOS."),
+      tk("Elige en Ajustes si la caja del juego se ve en 2D o en 3D; la 3D usa el lomo real del juego."),
+      tk("Edita a mano la descripción, fecha, clasificación y demás datos de un juego."),
+      tk("Los .zip y .7z de juegos se descomprimen solos al escanear, y los juegos nuevos bajan sus datos y portadas."),
+      tk("\"Jugar en línea\" solo aparece en juegos de más de un jugador, con guías para los emuladores nuevos."),
+      tk("Botón \"Descargar juegos\" que abre la página que tú elijas."),
+    ],
+  },
+  {
     version: "0.1.7",
     items: [
       tk("Juega en línea: en PS1 crea una partida con código y tu amigo se une escribiéndolo; guías para GameCube/Wii, PSP, NES/SNES y DS."),

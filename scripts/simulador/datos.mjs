@@ -28,6 +28,8 @@ const titles = [
   ["Super Smash Bros. Melee", "gc", false], ["Final Fantasy Tactics: The War of the Lions", "psp", false], ["Mario Kart DS", "nds", false],
   ["Tetris", "gb", false], ["Castlevania: Symphony of the Night", "ps1", true], ["Kirby's Adventure", "nes", false], ["Wii Sports", "wii", false],
   ["Pokémon Cristal", "gbc", false], ["Crash Bandicoot", "ps1", false], ["Shadow of the Colossus", "ps2", false],
+  ["Shenmue", "dc", false], ["NiGHTS into Dreams...", "saturn", false], ["Street Fighter III: 3rd Strike", "cps3", false], ["The King of Fighters '98", "neogeo", false],
+  ["Halo: Combat Evolved", "xbox", false], ["Halo 3", "x360", false], ["Demon's Souls", "ps3", false], ["Super Mario 3D Land", "n3ds", false], ["Mario Kart 8", "wiiu", false],
 ];
 const now = Math.floor(Date.now() / 1000);
 const games = titles.map(([title, system, c], i) => ({
@@ -53,7 +55,7 @@ try {
   console_images = Object.fromEntries(fs.readdirSync(cd).filter((f) => !f.startsWith(".")).map((f) => [f.split(".")[0], path.join(cd, f)]));
 } catch {}
 
-const emu = (key, name, license, consoles, flatpak, found) => ({ key, name, license, consoles, default_args: "{fs} {rom}", config: { enabled: true, path: "", args: "" }, found: found ? `/x/${key}` : null, flatpak });
+const emu = (key, name, license, consoles, flatpak, found, extra = {}) => ({ key, name, license, consoles, default_args: "{fs} {rom}", config: { enabled: true, path: "", args: "" }, found: found ? `/x/${key}` : null, flatpak, downloadable: false, core: "", core_ok: false, ...extra });
 export const snapshot = {
   data: {
     settings: { rom_dirs: ["/home/usuario/Documentos/juegos"], theme: "dark", scanlines: false, sounds: false, start_fullscreen: false, covers: { libretro: true, own: true }, own_covers_dir: null, screenshots_dir: null, emulators: {}, lang: "es", last_version: "0.0.0" },
@@ -61,7 +63,21 @@ export const snapshot = {
     meta, meta_es: {}, user: { g00: { rating: 4.5, status: "completado" }, g02: { rating: 3, status: "jugando" } }, sessions,
   },
   systems,
-  emulators: [emu("mesen", "Mesen 2", "GPL-3.0", "NES · SNES · Game Boy", null, true), emu("mgba", "mGBA", "MPL-2.0", "Game Boy Advance", "io.mgba.mGBA", true), emu("ares", "ares", "ISC", "Mega Drive · N64", "dev.ares.ares", false), emu("retroarch_psx", "RetroArch + Beetle PSX", "GPL", "PlayStation", "org.libretro.RetroArch", true), emu("pcsx2", "PCSX2", "GPL-3.0", "PlayStation 2", "net.pcsx2.PCSX2", true), emu("dolphin", "Dolphin", "GPL-2.0+", "GameCube · Wii", "org.DolphinEmu.dolphin-emu", false), emu("ppsspp", "PPSSPP", "GPL-2.0+", "PSP", "org.ppsspp.PPSSPP", true), emu("melonds", "melonDS", "GPL-3.0", "Nintendo DS", "net.kuribo64.melonDS", true)],
+  emulators: [emu("mesen", "Mesen 2", "GPL-3.0", "NES · SNES · Game Boy", null, true), emu("mgba", "mGBA", "MPL-2.0", "Game Boy Advance", "io.mgba.mGBA", true), emu("ares", "ares", "ISC", "Mega Drive · N64", "dev.ares.ares", false), emu("retroarch_psx", "RetroArch + Beetle PSX", "GPL", "PlayStation", "org.libretro.RetroArch", true), emu("pcsx2", "PCSX2", "GPL-3.0", "PlayStation 2", "net.pcsx2.PCSX2", true), emu("dolphin", "Dolphin", "GPL-2.0+", "GameCube · Wii", "org.DolphinEmu.dolphin-emu", false), emu("ppsspp", "PPSSPP", "GPL-2.0+", "PSP", "org.ppsspp.PPSSPP", true), emu("melonds", "melonDS", "GPL-3.0", "Nintendo DS", "net.kuribo64.melonDS", true),
+    emu("retroarch_saturn", "RetroArch + Beetle Saturn", "GPL-2.0", "Saturn", "org.libretro.RetroArch", true, { core: "mednafen_saturn_libretro", core_ok: true, downloadable: true }),
+    emu("retroarch_dc", "RetroArch + Flycast", "GPL-2.0", "Dreamcast · Naomi", "org.libretro.RetroArch", true, { core: "flycast_libretro", core_ok: true, downloadable: true }),
+    emu("retroarch_mame", "RetroArch + MAME", "GPL-2.0+", "Neo Geo · CPS-1 · CPS-2 · CPS-3", "org.libretro.RetroArch", true, { core: "mame_libretro", core_ok: false, downloadable: true }),
+    emu("xemu", "xemu", "GPL-2.0", "Xbox", "app.xemu.xemu", true, { downloadable: true }),
+    emu("xenia", "Xenia Canary", "BSD-3-Clause", "Xbox 360", null, true, { downloadable: true }),
+    emu("rpcs3", "RPCS3", "GPL-2.0", "PlayStation 3", "net.rpcs3.RPCS3", false, { downloadable: true }),
+    emu("azahar", "Azahar", "GPL-2.0+", "Nintendo 3DS", "org.azahar_emu.Azahar", false, { downloadable: true }),
+    emu("cemu", "Cemu", "MPL-2.0", "Wii U", "info.cemu.Cemu", false, { downloadable: true })],
   data_dir: "/home/usuario/.local/share/com.retrobox.app", platform: "linux", console_images,
-  bios: { ps1: [{ label: "Japón", status: "respaldo", detail: "v3.0 · usa la BIOS de EE. UU." }, { label: "EE. UU.", status: "ok", detail: "v3.0 · scph5501.bin" }, { label: "Europa", status: "falta", detail: "scph5502.bin" }], ps2: [{ label: "Cualquier región", status: "falta", detail: "scph…bin" }] },
+  bios: { ps1: [{ label: "Japón", status: "respaldo", detail: "v3.0 · usa la BIOS de EE. UU." }, { label: "EE. UU.", status: "ok", detail: "v3.0 · scph5501.bin" }, { label: "Europa", status: "falta", detail: "scph5502.bin" }], ps2: [{ label: "Cualquier región", status: "falta", detail: "scph…bin" }],
+    others: [
+      { id: "saturn", name: "Saturn", slots: [{ label: "Japón", status: "falta", detail: "sega_101.bin" }, { label: "EE. UU. / Europa", status: "ok", detail: "mpr-17933.bin" }] },
+      { id: "dc", name: "Dreamcast", slots: [{ label: "BIOS", status: "opcional", detail: "dc_boot.bin" }, { label: "Flash", status: "opcional", detail: "dc_flash.bin" }] },
+      { id: "neogeo", name: "Neo Geo", slots: [{ label: "neogeo.zip", status: "falta", detail: "neogeo.zip" }] },
+      { id: "xbox", name: "Xbox", slots: [{ label: "MCPX (mcpx_1.0.bin)", status: "falta", detail: "mcpx_1.0.bin" }, { label: "Flash", status: "falta", detail: "flash.bin" }] },
+    ] },
 };

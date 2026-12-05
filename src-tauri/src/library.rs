@@ -127,6 +127,68 @@ pub fn set_manual_bytes(game: &Game, data_dir: &Path, kind: &str, bytes: &[u8]) 
     std::fs::write(dir.join(format!("{name}.png")), bytes).map_err(|e| format!("No se pudo guardar la portada: {e}"))
 }
 
+/// Juegos que son una carpeta completa (no un archivo): PS3 (disco o PSN) y Wii U sin empaquetar.
+/// Devuelve (consola, archivo que se abre, título).
+pub fn folder_game(dir: &Path) -> Option<(&'static str, PathBuf, String)> {
+    let name = dir.file_name()?.to_str()?.to_string();
+    // PS3 en disco: <juego>/PS3_GAME/USRDIR/EBOOT.BIN (+ PS3_GAME/PARAM.SFO).
+    let eboot = dir.join("PS3_GAME").join("USRDIR").join("EBOOT.BIN");
+    if eboot.is_file() {
+        let title = sfo_title(&dir.join("PS3_GAME").join("PARAM.SFO")).unwrap_or_else(|| systems::clean_title(&name));
+        return Some(("ps3", eboot, title));
+    }
+    // PS3 de PSN: <juego>/USRDIR/EBOOT.BIN + <juego>/PARAM.SFO.
+    let eboot = dir.join("USRDIR").join("EBOOT.BIN");
+    if eboot.is_file() && dir.join("PARAM.SFO").is_file() {
+        let title = sfo_title(&dir.join("PARAM.SFO")).unwrap_or_else(|| systems::clean_title(&name));
+        return Some(("ps3", eboot, title));
+    }
+    // Wii U sin empaquetar: <juego>/code/*.rpx + content/ + meta/meta.xml.
+    let code = dir.join("code");
+    if code.is_dir() && dir.join("content").is_dir() {
+        let rpx = std::fs::read_dir(&code).ok()?.filter_map(Result::ok).map(|e| e.path()).find(|p| {
+            p.extension().map(|e| e.eq_ignore_ascii_case("rpx")).unwrap_or(false)
+        })?;
+        let title = wiiu_title(&dir.join("meta").join("meta.xml")).unwrap_or_else(|| systems::clean_title(&name));
+        return Some(("wiiu", rpx, title));
+    }
+    None
+}
+
+/// Lee el campo TITLE de un PARAM.SFO de PS3.
+pub fn sfo_title(path: &Path) -> Option<String> {
+    let b = std::fs::read(path).ok()?;
+    if b.get(0..4)? != b"\0PSF" {
+        return None;
+    }
+    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
+    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize);
+    let (keys, data, n) = (u32_at(8)?, u32_at(12)?, u32_at(16)?);
+    for i in 0..n.min(256) {
+        let e = 0x14 + i * 16;
+        let key_off = keys + u16_at(e)?;
+        let key_end = b[key_off..].iter().position(|&c| c == 0)? + key_off;
+        if &b[key_off..key_end] == b"TITLE" {
+            let len = u32_at(e + 4)?;
+            let off = data + u32_at(e + 12)?;
+            let raw = b.get(off..off + len)?;
+            let s = String::from_utf8_lossy(raw).trim_end_matches('\0').replace('\n', " ").trim().to_string();
+            return (!s.is_empty()).then_some(s);
+        }
+    }
+    None
+}
+
+/// Nombre en inglés del juego de Wii U (meta/meta.xml, <longname_en>).
+fn wiiu_title(path: &Path) -> Option<String> {
+    let t = std::fs::read_to_string(path).ok()?;
+    let start = t.find("<longname_en")?;
+    let open_end = t[start..].find('>')? + start + 1;
+    let end = t[open_end..].find("</longname_en>")? + open_end;
+    let s = t[open_end..end].replace('\n', " ").trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
 /// Recorre las carpetas y devuelve los juegos encontrados. Conserva la fecha en que se agregó cada juego.
 pub fn scan(roots: &[String], previous: &[Game], data_dir: &Path, own_dir: Option<&str>, use_own: bool) -> Vec<Game> {
     let added: HashMap<&str, u64> = previous.iter().map(|g| (g.id.as_str(), g.added_at)).collect();
@@ -138,12 +200,44 @@ pub fn scan(roots: &[String], previous: &[Game], data_dir: &Path, own_dir: Optio
         if !root_path.is_dir() {
             continue;
         }
+        // Las carpetas que son un juego completo (PS3, Wii U) se apartan y no se recorren por dentro.
+        let mut folders: Vec<(PathBuf, (&'static str, PathBuf, String))> = vec![];
         let walker = walkdir::WalkDir::new(&root_path)
             .max_depth(6)
             .follow_links(true)
             .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !(e.file_type().is_dir() && e.file_name().to_str().map(skip_dir).unwrap_or(false)));
+            .filter_entry(|e| {
+                if e.depth() == 0 || !e.file_type().is_dir() {
+                    return true;
+                }
+                if e.file_name().to_str().map(skip_dir).unwrap_or(false) {
+                    return false;
+                }
+                if let Some(found) = folder_game(e.path()) {
+                    folders.push((e.path().to_path_buf(), found));
+                    return false;
+                }
+                true
+            });
+        let mut files = vec![];
         for entry in walker.filter_map(Result::ok) {
+            if entry.file_type().is_file() {
+                files.push(entry);
+            }
+        }
+        for (dir, (sys, exe, title)) in folders {
+            let path_s = exe.display().to_string();
+            let id = game_id(&path_s);
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let stem = dir.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            let size = walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum();
+            let mut g = Game { region: systems::region(&stem), added_at: *added.get(id.as_str()).unwrap_or(&t), id, title, stem, system: sys.to_string(), path: path_s, size, cover: None, back: None, discs: vec![] };
+            attach_covers(&mut g, data_dir, own_dir, use_own);
+            out.push(g);
+        }
+        for entry in files {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -165,9 +259,21 @@ pub fn scan(roots: &[String], previous: &[Game], data_dir: &Path, own_dir: Optio
             if !seen.insert(id.clone()) {
                 continue;
             }
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            let mut stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            // Xbox 360 sin empaquetar: el juego es "default.xex"; el nombre está en su carpeta.
+            if stem.eq_ignore_ascii_case("default") {
+                if let Some(p) = path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
+                    stem = p.to_string();
+                }
+            }
+            // Arcade: el .zip se llama como el set de MAME ("sf2"); el título real viene de la lista de MAME.
+            let title = match systems::arcade_set(&stem) {
+                // Los nombres de MAME a veces traen dos títulos ("X / Y"): se usa el primero.
+                Some((_, t)) if ext == "zip" || ext == "7z" => systems::clean_title(t.split(" / ").next().unwrap_or(t)),
+                _ => systems::clean_title(&stem),
+            };
             let mut g = Game {
-                title: systems::clean_title(&stem),
+                title,
                 region: systems::region(&stem),
                 added_at: *added.get(id.as_str()).unwrap_or(&t),
                 id,
@@ -295,5 +401,67 @@ mod tests {
         assert!(pe.path.contains("[CD1]"));
         assert_eq!(pe.region.as_deref(), Some("USA"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_consoles() {
+        let dir = std::env::temp_dir().join(format!("rb-nuevas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // PS3 en disco con su PARAM.SFO.
+        let ps3 = dir.join("Juegos/Demon's Souls (USA)");
+        std::fs::create_dir_all(ps3.join("PS3_GAME/USRDIR")).unwrap();
+        std::fs::write(ps3.join("PS3_GAME/USRDIR/EBOOT.BIN"), b"x").unwrap();
+        std::fs::write(ps3.join("PS3_GAME/USRDIR/data.bin"), b"x").unwrap();
+        std::fs::write(ps3.join("PS3_GAME/PARAM.SFO"), sfo("Demon's Souls")).unwrap();
+        // Wii U sin empaquetar.
+        let wiiu = dir.join("Juegos/Mario Kart 8");
+        for d in ["code", "content", "meta"] {
+            std::fs::create_dir_all(wiiu.join(d)).unwrap();
+        }
+        std::fs::write(wiiu.join("code/Turbo.rpx"), b"x").unwrap();
+        std::fs::write(wiiu.join("meta/meta.xml"), "<menu><longname_en type=\"string\">Mario Kart 8</longname_en></menu>").unwrap();
+        // Arcade: sets de MAME y su BIOS (que no es un juego).
+        std::fs::write(dir.join("Juegos/sf2.zip"), b"PK").unwrap();
+        std::fs::write(dir.join("Juegos/kof98.zip"), b"PK").unwrap();
+        std::fs::write(dir.join("Juegos/neogeo.zip"), b"PK").unwrap();
+        std::fs::write(dir.join("Juegos/cualquiera.zip"), b"PK").unwrap();
+        // Saturn: .cue cuya pista empieza con "SEGA SEGASATURN".
+        let mut track = vec![0u8; 0x40];
+        track[0x10..0x20].copy_from_slice(b"SEGA SEGASATURN ");
+        std::fs::write(dir.join("Juegos/Nights (USA).bin"), &track).unwrap();
+        std::fs::write(dir.join("Juegos/Nights (USA).cue"), "FILE \"Nights (USA).bin\" BINARY\n  TRACK 01 MODE1/2352\n").unwrap();
+        // Dreamcast y Xbox 360.
+        std::fs::write(dir.join("Juegos/Shenmue (USA).gdi"), b"3").unwrap();
+        std::fs::create_dir_all(dir.join("Juegos/Halo 3")).unwrap();
+        std::fs::write(dir.join("Juegos/Halo 3/default.xex"), b"XEX2").unwrap();
+
+        let games = scan(&[dir.display().to_string()], &[], &dir, None, true);
+        let find = |t: &str| games.iter().find(|g| g.title == t).map(|g| g.system.as_str());
+        assert_eq!(find("Demon's Souls"), Some("ps3"), "{games:#?}");
+        assert_eq!(find("Mario Kart 8"), Some("wiiu"));
+        assert_eq!(find("Street Fighter II: The World Warrior"), Some("cps1"));
+        assert_eq!(find("The King of Fighters '98 - The Slugfest"), Some("neogeo"));
+        assert_eq!(find("Nights"), Some("saturn"));
+        assert_eq!(find("Shenmue"), Some("dc"));
+        assert_eq!(find("Halo 3"), Some("x360"));
+        assert_eq!(games.len(), 7, "ni la BIOS, ni el .zip desconocido, ni los archivos internos del juego de PS3: {games:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// PARAM.SFO mínimo con un solo campo TITLE.
+    fn sfo(title: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x14 + 16];
+        b[0..4].copy_from_slice(b"\0PSF");
+        let keys = b.len();
+        b.extend_from_slice(b"TITLE\0\0\0");
+        let data = b.len();
+        let mut v = title.as_bytes().to_vec();
+        v.push(0);
+        b.extend_from_slice(&v);
+        b[8..12].copy_from_slice(&(keys as u32).to_le_bytes());
+        b[12..16].copy_from_slice(&(data as u32).to_le_bytes());
+        b[16..20].copy_from_slice(&1u32.to_le_bytes());
+        b[0x14 + 4..0x14 + 8].copy_from_slice(&(v.len() as u32).to_le_bytes());
+        b
     }
 }

@@ -36,6 +36,7 @@
         case "game_images": return (params.get("shots") || "").split("|").filter(Boolean);
         case "set_game_user": return { rating: args.rating, status: args.status };
         case "netplay_code": return "K7Q2ZP";
+        case "ps3_status": return { found: true, firmware: false };
         case "pad_map_get": return [["Cross", "A"], ["Circle", "B"], ["Square", "X"], ["Triangle", "Y"], ["L1", "LB"], ["R1", "RB"], ["L2", "LT"], ["R2", "RT"], ["Start", "Start"], ["Select", "Back"]];
         case "controls_status": return [
           { key: "mesen", name: "Mesen 2", consoles: "NES · SNES · Game Boy", mode: "auto", ready: null, found: true },

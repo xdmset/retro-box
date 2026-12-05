@@ -9,6 +9,7 @@ mod gamepad;
 mod library;
 mod netplay;
 mod metadata;
+mod standalone;
 mod store;
 mod systems;
 mod translator;
@@ -52,6 +53,12 @@ struct EmuInfo {
     found: Option<String>,
     /// ID de Flatpak (solo Linux), para ofrecer instalarlo si falta.
     flatpak: Option<String>,
+    /// Retro Box puede descargarlo desde Ajustes.
+    downloadable: bool,
+    /// Variante de RetroArch: comparte el programa y solo cambia el núcleo.
+    core: String,
+    /// El núcleo está descargado (o no se puede saber, en Flatpak).
+    core_ok: bool,
 }
 
 #[derive(Serialize)]
@@ -70,8 +77,22 @@ fn emu_infos(settings: &Settings, dirs: &[PathBuf]) -> Vec<EmuInfo> {
         .iter()
         .map(|e| {
             let cfg = settings.emulators.get(e.key).cloned().unwrap_or_default();
-            let found = emulators::resolve(e, &cfg, dirs).map(|r| r.label);
-            EmuInfo { key: e.key.into(), name: e.name.into(), license: e.license.into(), consoles: e.consoles.into(), default_args: e.args.into(), config: cfg, found, flatpak: if cfg!(windows) { None } else { e.flatpak.map(str::to_string) } }
+            let res = emulators::resolve(e, &cfg, dirs);
+            let core_ok = res.as_ref().map(|r| emulators::check_core(e, r, dirs).is_ok()).unwrap_or(false);
+            let found = res.map(|r| r.label);
+            EmuInfo {
+                key: e.key.into(),
+                name: e.name.into(),
+                license: e.license.into(),
+                consoles: e.consoles.into(),
+                default_args: e.args.into(),
+                config: cfg,
+                found,
+                flatpak: if cfg!(windows) { None } else { e.flatpak.map(str::to_string) },
+                downloadable: standalone::downloadable(e.key),
+                core: e.core.into(),
+                core_ok,
+            }
         })
         .collect()
 }
@@ -237,13 +258,23 @@ struct GameEnded {
 
 /// Abre el juego con su emulador y cuenta el tiempo jugado hasta que el emulador se cierra.
 #[tauri::command]
-fn launch_game(app: AppHandle, state: State<AppState>, id: String) -> Result<String, String> {
+async fn launch_game(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<String, String> {
+    prepare_download(&state, &id).await?;
     start_game(&app, &state, id, &netplay::Online::None)
+}
+
+/// Lo que hay que bajar de internet antes de abrir algunos juegos (por ahora, el disco duro vacío de Xbox).
+async fn prepare_download(state: &AppState, id: &str) -> Result<(), String> {
+    let system = state.data.lock().unwrap().library.iter().find(|g| g.id == id).map(|g| g.system.clone()).unwrap_or_default();
+    if system == "xbox" && bios::has_extra(&state.dir, "xbox_mcpx") {
+        standalone::ensure_xbox_hdd(&state.dir).await?;
+    }
+    Ok(())
 }
 
 /// Juego en línea: abre el juego como anfitrión con el código dado (solo juegos de RetroArch).
 #[tauri::command]
-fn netplay_host(app: AppHandle, state: State<AppState>, id: String, code: String) -> Result<String, String> {
+async fn netplay_host(app: AppHandle, state: State<'_, AppState>, id: String, code: String) -> Result<String, String> {
     let code = netplay::clean_code(&code);
     start_game(&app, &state, id, &netplay::Online::Host { code })
 }
@@ -278,28 +309,41 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
         if !cfg.enabled {
             return Err(format!("{} está desactivado. Actívalo en Ajustes.", def.name));
         }
-        let res = emulators::resolve(def, &cfg, &state.emu_dirs)
-            .ok_or_else(|| format!("No se encontró {}. Ponlo en la carpeta \"emulators/{}\" o indica su ruta en Ajustes.", def.name, def.key))?;
+        let res = emulators::resolve(def, &cfg, &state.emu_dirs).ok_or_else(|| {
+            if standalone::downloadable(def.key) {
+                format!("No se encontró {}. Descárgalo en Ajustes → Emuladores.", def.name)
+            } else {
+                format!("No se encontró {}. Ponlo en la carpeta \"emulators/{}\" o indica su ruta en Ajustes.", def.name, def.dir())
+            }
+        })?;
         let opts = d.game_opts.get(&id).cloned().unwrap_or_default();
         // Juegos de varios discos: RetroArch recibe una lista .m3u para poder cambiar de disco.
         // Los demás emuladores abren el disco 1 y cambian de disco desde su propio menú.
         let mut rom = PathBuf::from(&game.path);
-        if game.discs.len() > 1 && def.key == "retroarch_psx" {
+        if game.discs.len() > 1 && def.is_retroarch() {
             let m3u_dir = state.dir.join("m3u");
             std::fs::create_dir_all(&m3u_dir).map_err(|e| e.to_string())?;
             let m3u = m3u_dir.join(format!("{}.m3u", game.id));
             std::fs::write(&m3u, game.discs.join("\n")).map_err(|e| format!("No se pudo crear la lista de discos: {e}"))?;
             rom = m3u;
         }
-        if def.key == "retroarch_psx" {
-            emulators::check_psx_core(&res)?;
-        }
+        emulators::check_core(def, &res, &state.emu_dirs)?;
         let flatpak = res.prefix.first().map(|s| s == "run").unwrap_or(false);
-        let mut args = emulators::build_args(def, &cfg, &res, &rom, sys.ares_system, opts.fullscreen, &opts.extra_args);
+        let mut args = emulators::build_args(def, &cfg, &res, &rom, sys.ares_system, opts.fullscreen, &opts.extra_args, &state.emu_dirs);
         // BIOS: RetroArch la toma de la carpeta de Retro Box; a PCSX2 se le copia a su carpeta.
         let exe_dir = if flatpak { None } else { res.cwd.as_deref() };
         let has_pad = !state.pads.lock().unwrap().is_empty();
-        if def.key == "retroarch_psx" {
+        if def.key == "retroarch_saturn" && !bios::has_extra(&state.dir, "saturn_jp") && !bios::has_extra(&state.dir, "saturn_us") && !bios::retroarch_has(res.cwd.as_deref(), &["sega_101.bin", "mpr-17933.bin"]) {
+            return Err("Falta la BIOS de Saturn. Agrégala en Ajustes → BIOS (ahí mismo hay una guía).".into());
+        }
+        if def.is_retroarch() && def.key != "retroarch_psx" && !matches!(online, netplay::Online::None) {
+            return Err("El juego en línea con código solo funciona por ahora con juegos de PS1 (RetroArch). Para otras consolas mira la guía de juego en línea.".into());
+        }
+        if def.is_retroarch() && def.key != "retroarch_psx" {
+            if let Some(cfg_file) = bios::retroarch_append_cfg(&state.dir, exe_dir, &[])? {
+                args.insert(res.prefix.len(), format!("--appendconfig={}", cfg_file.display()));
+            }
+        } else if def.key == "retroarch_psx" {
             if !bios::has_ps1(&state.dir) && !bios::retroarch_has_ps1(res.cwd.as_deref()) {
                 return Err("Falta la BIOS de PS1. Agrégala en Ajustes → BIOS (ahí mismo hay una guía).".into());
             }
@@ -321,6 +365,14 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
             }
         } else if !matches!(online, netplay::Online::None) {
             return Err("El juego en línea con código solo funciona por ahora con juegos de PS1 (RetroArch). Para otras consolas mira la guía de juego en línea.".into());
+        }
+        if def.key == "xemu" {
+            let cfg_file = standalone::xemu_config(&state.dir)?;
+            args.insert(res.prefix.len(), "-config_path".into());
+            args.insert(res.prefix.len() + 1, cfg_file.display().to_string());
+        }
+        if def.key == "rpcs3" && !standalone::rpcs3_has_firmware(exe_dir, flatpak) {
+            return Err("Falta el firmware de PS3. Instálalo en Ajustes → BIOS (ahí mismo hay una guía).".into());
         }
         let user_map = d.settings.pad_map.get(def.key);
         if def.key == "pcsx2" {
@@ -591,7 +643,7 @@ fn controls_status(state: State<AppState>) -> Vec<controls::EmuControl> {
                     Some(bios::pcsx2_home(dir.as_deref(), fp).map(|h| controls::pcsx2_ready(&h)).unwrap_or(false))
                 }
                 ("dolphin", Some(r)) if mode == "retrobox" => Some(controls::dolphin_ready(emu_dirs_of(r).1.as_deref())),
-                ("retroarch_psx", Some(r)) if mode == "retrobox" => Some(emu_dirs_of(r).1.map(|d| d.join("autoconfig").is_dir()).unwrap_or(true)),
+                (_, Some(r)) if e.is_retroarch() && mode == "retrobox" => Some(emu_dirs_of(r).1.map(|d| d.join("autoconfig").is_dir()).unwrap_or(true)),
                 _ => None,
             };
             controls::EmuControl { key: e.key.into(), name: e.name.into(), consoles: e.consoles.into(), mode, ready, found: res.is_some() }
@@ -820,6 +872,10 @@ fn import_bios(state: State<AppState>, paths: Vec<String>) -> BiosImport {
 /// Borra las BIOS guardadas de una consola ("ps1" o "ps2").
 #[tauri::command]
 fn remove_bios(state: State<AppState>, system: String) -> Result<bios::Status, String> {
+    if bios::EXTRAS.iter().any(|e| e.group == system) {
+        bios::remove_group(&state.dir, &system)?;
+        return Ok(bios::status(&state.dir));
+    }
     if system != "ps1" && system != "ps2" {
         return Err("Consola no válida.".into());
     }
@@ -828,6 +884,59 @@ fn remove_bios(state: State<AppState>, system: String) -> Result<bios::Status, S
         std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
     }
     Ok(bios::status(&state.dir))
+}
+
+#[derive(Clone, Serialize)]
+struct EmuProgress {
+    key: String,
+    done: u64,
+    total: u64,
+}
+
+/// Descarga un emulador (o núcleo de RetroArch) a la carpeta de datos de Retro Box.
+#[tauri::command]
+async fn download_emulator(app: AppHandle, state: State<'_, AppState>, key: String) -> Result<Vec<EmuInfo>, String> {
+    let root = state.dir.join("emulators");
+    let app2 = app.clone();
+    let last = std::sync::atomic::AtomicU64::new(0);
+    let k2 = key.clone();
+    standalone::download(&key, &root, move |done, total| {
+        if done - last.load(Ordering::Relaxed) > 512 * 1024 || done == total {
+            last.store(done, Ordering::Relaxed);
+            let _ = app2.emit("emu-progress", EmuProgress { key: k2.clone(), done, total });
+        }
+    })
+    .await?;
+    let d = state.data.lock().unwrap();
+    Ok(emu_infos(&d.settings, &state.emu_dirs))
+}
+
+/// ¿RPCS3 está y tiene el firmware de PS3 instalado?
+#[tauri::command]
+fn ps3_status(state: State<AppState>) -> standalone::Ps3Status {
+    let cfg = state.data.lock().unwrap().settings.emulators.get("rpcs3").cloned().unwrap_or_default();
+    let res = emulators::by_key("rpcs3").and_then(|def| emulators::resolve(def, &cfg, &state.emu_dirs));
+    match res {
+        Some(r) => {
+            let (fp, dir) = emu_dirs_of(&r);
+            standalone::Ps3Status { found: true, firmware: standalone::rpcs3_has_firmware(dir.as_deref(), fp) }
+        }
+        None => standalone::Ps3Status { found: false, firmware: false },
+    }
+}
+
+/// Abre RPCS3 para que instale el firmware desde el archivo PS3UPDAT.PUP (muestra su propio avance).
+#[tauri::command]
+fn ps3_install_firmware(state: State<AppState>, pup: String) -> Result<(), String> {
+    let def = emulators::by_key("rpcs3").ok_or("Emulador desconocido.")?;
+    let cfg = state.data.lock().unwrap().settings.emulators.get("rpcs3").cloned().unwrap_or_default();
+    let res = emulators::resolve(def, &cfg, &state.emu_dirs).ok_or("No se encontró RPCS3. Descárgalo en Ajustes → Emuladores.")?;
+    let mut cmd = Command::new(&res.program);
+    cmd.args(&res.prefix).arg("--installfw").arg(&pup);
+    if let Some(c) = &res.cwd {
+        cmd.current_dir(c);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir RPCS3: {e}"))
 }
 
 /// Descarga una foto de cada consola desde Wikipedia (una sola vez).
@@ -885,7 +994,9 @@ fn install_kind() -> &'static str {
 /// Abre un enlace en el navegador del sistema.
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://github.com/xdmset/retro-box/") {
+    // Solo páginas propias y la página oficial de Sony con el firmware de PS3.
+    const ALLOWED: &[&str] = &["https://github.com/xdmset/retro-box/", "https://www.playstation.com/"];
+    if !ALLOWED.iter().any(|a| url.starts_with(a)) {
         return Err("Enlace no permitido.".into());
     }
     let r = if cfg!(windows) {
@@ -961,6 +1072,9 @@ pub fn run() {
             list_screenshots,
             download_console_images,
             import_bios,
+            download_emulator,
+            ps3_status,
+            ps3_install_firmware,
             install_flatpak,
             download_metadata,
             cover_candidates,

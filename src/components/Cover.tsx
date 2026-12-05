@@ -4,7 +4,7 @@ import { fileUrl } from "../api";
 // Caja de juego con el formato de su consola. Si hay portada real, se muestra dentro del marco;
 // si no, se dibuja un arte generado con colores derivados del juego.
 
-const RATIO: Record<string, number> = { ps2: 0.7, psp: 0.58, gc: 0.71, wii: 0.71, ps1: 1.12, md: 0.72, gba: 0.98, ds: 0.9, snes: 1.38, n64: 1.34, nes: 0.9 };
+const RATIO: Record<string, number> = { ps2: 0.7, psp: 0.58, gc: 0.71, wii: 0.71, ps1: 1.12, md: 0.72, gba: 0.98, ds: 0.9, snes: 1.38, n64: 1.34, nes: 0.9, ps3: 0.86, n3ds: 0.9, wiiu: 0.71, dc: 1.12, saturn: 1.0, arcade: 0.7, xbox: 0.7, x360: 0.7 };
 
 type Kind = "top" | "side" | "bottom" | "border" | "cart";
 const FRAME: Record<string, { kind: Kind; band: string; ink: string; label: string; sub?: string; pat?: string }> = {
@@ -19,6 +19,14 @@ const FRAME: Record<string, { kind: Kind; band: string; ink: string; label: stri
   snes: { kind: "bottom", band: "#22232B", ink: "#C9CAD6", label: "SUPER NES" },
   n64: { kind: "border", band: "#C8282E", ink: "#FFFFFF", label: "N64" },
   nes: { kind: "cart", band: "#8E8D96", ink: "#1A1A20", label: "NES" },
+  ps3: { kind: "top", band: "#0B0B10", ink: "#E9E9F2", label: "PS3", sub: "BLU-RAY" },
+  n3ds: { kind: "side", band: "#F1F1F4", ink: "#B0202A", label: "3DS" },
+  wiiu: { kind: "top", band: "#1E8FD6", ink: "#FFFFFF", label: "Wii U" },
+  dc: { kind: "side", band: "#F1F1F4", ink: "#D8601E", label: "DREAMCAST" },
+  saturn: { kind: "side", band: "#0B0B10", ink: "#C9CAD6", label: "SATURN" },
+  arcade: { kind: "border", band: "#1A1A20", ink: "#FFB547", label: "ARCADE" },
+  xbox: { kind: "top", band: "#1E7B1E", ink: "#FFFFFF", label: "XBOX" },
+  x360: { kind: "top", band: "#5DBB1E", ink: "#FFFFFF", label: "XBOX 360" },
 };
 
 const PALETTES: [string, string, string, string][] = [

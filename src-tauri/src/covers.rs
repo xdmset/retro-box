@@ -394,6 +394,18 @@ const CONSOLE_ARTICLES: &[(&str, &str)] = &[
     ("ps1", "PlayStation_(console)"),
     ("ps2", "PlayStation_2"),
     ("psp", "PlayStation_Portable"),
+    ("ps3", "PlayStation_3"),
+    ("n3ds", "Nintendo_3DS"),
+    ("wiiu", "Wii_U"),
+    ("dc", "Dreamcast"),
+    ("saturn", "Sega_Saturn"),
+    ("naomi", "Sega_NAOMI"),
+    ("neogeo", "Neo_Geo_(system)"),
+    ("cps1", "CP_System"),
+    ("cps2", "CP_System_II"),
+    ("cps3", "CP_System_III"),
+    ("xbox", "Xbox_(console)"),
+    ("x360", "Xbox_360"),
 ];
 
 pub fn consoles_dir(data_dir: &Path) -> PathBuf {

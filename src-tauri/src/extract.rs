@@ -63,6 +63,12 @@ pub fn should_extract(path: &Path, root: &Path) -> bool {
     if in_arcade_dir(path, root) {
         return false;
     }
+    // Sets de MAME conocidos (sf2.zip, kof98.zip…) y sus BIOS: se juegan comprimidos.
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        if crate::systems::arcade_set(stem).is_some() || crate::systems::is_arcade_bios(stem) {
+            return false;
+        }
+    }
     let names = if k == "zip" { zip_names(path) } else { sevenz_names(path) };
     names.map(|n| has_rom(&n)).unwrap_or(false)
 }
@@ -80,7 +86,7 @@ fn dest_for(path: &Path) -> PathBuf {
     d
 }
 
-fn extract_zip(path: &Path, dest: &Path) -> Result<(), String> {
+pub(crate) fn extract_zip(path: &Path, dest: &Path) -> Result<(), String> {
     let mut z = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     for i in 0..z.len() {
         let mut f = z.by_index(i).map_err(|e| e.to_string())?;

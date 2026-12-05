@@ -30,6 +30,19 @@ const PLATFORMS: &[(&str, &str)] = &[
     ("ps1", "Sony Playstation"),
     ("ps2", "Sony Playstation 2"),
     ("psp", "Sony PSP"),
+    ("ps3", "Sony Playstation 3"),
+    ("n3ds", "Nintendo 3DS"),
+    ("wiiu", "Nintendo Wii U"),
+    ("dc", "Sega Dreamcast"),
+    ("saturn", "Sega Saturn"),
+    ("naomi", "Sega Naomi"),
+    ("naomi", "Sega Naomi 2"),
+    ("neogeo", "SNK Neo Geo AES"),
+    ("neogeo", "SNK Neo Geo MVS"),
+    ("xbox", "Microsoft Xbox"),
+    ("x360", "Microsoft Xbox 360"),
+    // Todo lo demás de arcade (CPS-1/2/3 y respaldo de Neo Geo y Naomi).
+    ("arcade", "Arcade"),
 ];
 
 /// Lo que se muestra en la ficha del juego.
@@ -80,9 +93,19 @@ pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("metadatos")
 }
 
-/// v3: incluye imágenes, contraportadas y lomos. Los índices viejos se ignoran y se borran al bajar el nuevo.
+/// v4: incluye las consolas de 0.1.8 (Dreamcast, Saturn, arcade, Xbox, PS3, 3DS, Wii U…).
+/// Los índices viejos se siguen usando mientras no se baje el nuevo, y se borran al bajarlo.
+const INDEX: &str = "indice-v4.json";
+const OLD_INDEXES: &[&str] = &["indice.json", "indice-v2.json", "indice-v3.json"];
+
 fn index_path(data_dir: &Path) -> PathBuf {
-    dir(data_dir).join("indice-v3.json")
+    let p = dir(data_dir).join(INDEX);
+    if p.is_file() {
+        return p;
+    }
+    // El índice v3 todavía sirve para las consolas de antes.
+    let v3 = dir(data_dir).join("indice-v3.json");
+    if v3.is_file() { v3 } else { p }
 }
 
 pub fn has_index(data_dir: &Path) -> bool {
@@ -91,7 +114,7 @@ pub fn has_index(data_dir: &Path) -> bool {
 
 /// ¿Hay que (re)descargar la base?
 pub fn needs_download(data_dir: &Path) -> bool {
-    std::fs::metadata(index_path(data_dir))
+    std::fs::metadata(dir(data_dir).join(INDEX))
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -145,13 +168,14 @@ pub async fn download(data_dir: &Path, progress: impl Fn(&str, u64, u64)) -> Res
     drop(file);
     progress("procesando", 0, 0);
     let dir2 = d.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || build_index(&dir2.join("Metadata.zip"), &dir2.join("indice-v3.json")))
+    let result = tauri::async_runtime::spawn_blocking(move || build_index(&dir2.join("Metadata.zip"), &dir2.join(INDEX)))
         .await
         .map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&zip_path);
-    // Índices de versiones anteriores (sin imágenes / sin lomos).
-    for old in ["indice.json", "indice-v2.json"] {
-        let _ = std::fs::remove_file(d.join(old));
+    if result.is_ok() {
+        for old in OLD_INDEXES {
+            let _ = std::fs::remove_file(d.join(old));
+        }
     }
     result
 }
@@ -369,9 +393,15 @@ pub fn match_games(data_dir: &Path, games: &[Game]) -> Result<HashMap<String, Ga
     let index: Index = serde_json::from_slice(&text).map_err(|e| format!("El índice de metadatos está dañado: {e}"))?;
     let mut out = HashMap::new();
     for g in games {
-        let (Some(list), Some(alt)) = (index.games.get(&g.system), index.alt.get(&g.system)) else { continue };
-        if let Some(m) = find(&g.title, list, alt) {
-            out.insert(g.id.clone(), m.clone());
+        // Los juegos de arcade se buscan en su sistema y luego en "Arcade".
+        let arcade = systems::by_id(&g.system).map(|s| s.family == "Arcade").unwrap_or(false);
+        let buckets: &[&str] = if arcade { &[g.system.as_str(), "arcade"] } else { &[g.system.as_str()] };
+        for b in buckets {
+            let (Some(list), Some(alt)) = (index.games.get(*b), index.alt.get(*b)) else { continue };
+            if let Some(m) = find(&g.title, list, alt) {
+                out.insert(g.id.clone(), m.clone());
+                break;
+            }
         }
     }
     Ok(out)
@@ -483,5 +513,42 @@ mod tests {
         assert_eq!(found["b"].esrb, "");
         assert!(!found.contains_key("c"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod real_tests {
+    use super::*;
+
+    /// Con la base real: `RETROBOX_LB_ZIP=~/.cache/retrobox-dev/lb/Metadata.zip cargo test real_index -- --ignored`
+    #[test]
+    #[ignore]
+    fn real_index() {
+        let zip = std::env::var("RETROBOX_LB_ZIP").expect("RETROBOX_LB_ZIP");
+        let tmp = std::env::temp_dir().join(format!("retrobox-lb-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("metadatos")).unwrap();
+        build_index(Path::new(&zip), &tmp.join("metadatos").join(INDEX)).unwrap();
+        let game = |system: &str, title: &str| Game { id: format!("{system}-{title}"), title: title.into(), system: system.into(), ..Default::default() };
+        let games = vec![
+            game("cps1", "Street Fighter II: The World Warrior"),
+            game("cps3", "Street Fighter III 3rd Strike: Fight for the Future"),
+            game("neogeo", "The King of Fighters '98 - The Slugfest"),
+            game("naomi", "Marvel vs. Capcom 2: New Age of Heroes"),
+            game("dc", "Shenmue"),
+            game("saturn", "Nights into Dreams..."),
+            game("xbox", "Halo: Combat Evolved"),
+            game("x360", "Halo 3"),
+            game("ps3", "Demon's Souls"),
+            game("n3ds", "Super Mario 3D Land"),
+            game("wiiu", "Mario Kart 8"),
+        ];
+        let found = match_games(&tmp, &games).unwrap();
+        for g in &games {
+            println!("{:<8} {:<55} → {}", g.system, g.title, found.get(&g.id).map(|m| m.name.as_str()).unwrap_or("—"));
+        }
+        let size = std::fs::metadata(tmp.join("metadatos").join(INDEX)).unwrap().len();
+        println!("índice: {} MB", size / 1_000_000);
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(found.len() >= 9);
     }
 }

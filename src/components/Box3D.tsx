@@ -3,7 +3,7 @@ import { api, fileUrl } from "../api";
 import { gameColors } from "./Cover";
 
 /** Grosor de la caja según la consola, como fracción de su altura (estuche de DVD, de CD, caja de cartucho…). */
-const DEPTH: Record<string, number> = { ps2: 0.075, gc: 0.075, wii: 0.075, psp: 0.09, ds: 0.09, ps1: 0.085, md: 0.12, gba: 0.2, snes: 0.19, n64: 0.19, nes: 0.19 };
+const DEPTH: Record<string, number> = { ps2: 0.075, gc: 0.075, wii: 0.075, psp: 0.09, ds: 0.09, ps1: 0.085, md: 0.12, gba: 0.2, snes: 0.19, n64: 0.19, nes: 0.19, ps3: 0.07, n3ds: 0.09, wiiu: 0.075, dc: 0.085, saturn: 0.1, arcade: 0.02, xbox: 0.075, x360: 0.075 };
 
 /** Caja del juego en 3D: frente, contraportada, lomo y cantos. Se gira arrastrando (o con ← →) y gira sola despacio. */
 export function Box3D({ id, title, fmt, front, back, height, inline }: { id: string; title: string; fmt: string; front: string | null; back: string | null; height: number; inline?: boolean }) {

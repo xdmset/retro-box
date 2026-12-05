@@ -37,9 +37,25 @@ export function SettingsScreen() {
     }
   };
 
+  // Descarga de emuladores que no vienen en el instalador (MAME, RPCS3, Azahar, Cemu…).
+  const [emuDl, setEmuDl] = useState<{ key: string; done: number; total: number } | null>(null);
+  const downloadEmu = async (key: string, name: string) => {
+    setEmuDl({ key, done: 0, total: 0 });
+    try {
+      await api.downloadEmulator(key);
+      await app.refresh();
+      app.toast(t("{name} listo", { name }));
+    } catch (e) {
+      app.toast(String(e));
+    } finally {
+      setEmuDl(null);
+    }
+  };
+
   useEffect(() => {
     const p = on<{ done: number; total: number; found: number }>("covers-progress", setCovers);
-    return () => { p.then((f) => f()); };
+    const q = on<{ key: string; done: number; total: number }>("emu-progress", (x) => setEmuDl((cur) => (cur ? x : cur)));
+    return () => { p.then((f) => f()); q.then((f) => f()); };
   }, []);
 
   const setEmu = (key: string, patch: Partial<EmuConfig>) =>
@@ -124,9 +140,16 @@ export function SettingsScreen() {
                   <span className="muted small">{e.consoles}</span>
                 </div>
                 <div className="emu-tags">
-                  <span className={`found${e.found ? "" : " missing"}`} title={e.found ?? ""}>{e.found ? t("Encontrado") : t("No encontrado")}</span>
+                  <span className={`found${e.found && (!e.core || e.core_ok) ? "" : " missing"}`} title={e.found ?? ""}>{!e.found ? t("No encontrado") : e.core && !e.core_ok ? t("Falta el núcleo") : t("Encontrado")}</span>
                   <code className="lic">{e.license}</code>
-                  {!e.found && e.flatpak && (
+                  {e.downloadable && (!e.found || (e.core && !e.core_ok)) && (
+                    <button className="chip" disabled={!!emuDl} onClick={() => downloadEmu(e.key, e.name)}>
+                      {emuDl?.key === e.key
+                        ? (emuDl.total ? t("Descargando… {pct}%", { pct: Math.round((emuDl.done / emuDl.total) * 100) }) : t("Descargando…"))
+                        : t("Descargar")}
+                    </button>
+                  )}
+                  {!e.found && !e.core && e.flatpak && (
                     <button className="chip" disabled={!!installing} onClick={() => installFlatpak(e.key, e.name)}>
                       {installing === e.key ? t("Instalando…") : t("Instalar con Flatpak")}
                     </button>
@@ -152,7 +175,7 @@ export function SettingsScreen() {
                     </div>
                   </label>
                   <label className="field">
-                    <span>{t("Argumentos")} ({t("fichas:")} {"{rom}"}, {"{fs}"} = {t("pantalla completa")}{e.key === "retroarch_psx" ? ", {core}" : ""}{e.key === "ares" ? ", {ares_system}" : ""})</span>
+                    <span>{t("Argumentos")} ({t("fichas:")} {"{rom}"}, {"{fs}"} = {t("pantalla completa")}{e.core ? ", {core}" : ""}{e.key === "ares" ? ", {ares_system}" : ""})</span>
                     <input key={cfg.args} defaultValue={cfg.args} placeholder={e.default_args} onBlur={(ev) => setEmu(e.key, { args: ev.target.value })} />
                   </label>
                 </div>

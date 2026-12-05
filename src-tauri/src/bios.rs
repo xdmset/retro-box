@@ -6,6 +6,8 @@
 //!   `scph5502.bin` (Europa). Si solo hay una región, se copia también con los nombres que faltan
 //!   como respaldo (funciona con la mayoría de los juegos). Se le indica a RetroArch con `--appendconfig`.
 //! - PS2 (PCSX2): se copia a la carpeta `bios` de PCSX2 y se elige en su configuración si no hay otra.
+//! - Otras (`EXTRAS`): Saturn, Dreamcast, Naomi y Neo Geo van dentro de `bios/ps1/`, que es la carpeta "system"
+//!   que recibe RetroArch (se llama así porque al principio solo PS1 la usaba); Xbox va en `bios/xbox/` para xemu.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -114,10 +116,111 @@ pub fn dir(data_dir: &Path, system: &str) -> PathBuf {
     data_dir.join("bios").join(system)
 }
 
+/// Carpeta "system" que recibe RetroArch (PS1, Saturn, Dreamcast/Naomi en `dc/`, MAME en `mame/bios/`).
+pub fn retroarch_system(data_dir: &Path) -> PathBuf {
+    dir(data_dir, "ps1")
+}
+
+/// BIOS de otras consolas: se reconocen por huella (MD5), tamaño o nombre del .zip de arcade.
+pub struct Extra {
+    pub id: &'static str,
+    /// Grupo que se muestra en Ajustes (y que se quita junto).
+    pub group: &'static str,
+    pub label: &'static str,
+    /// Ruta dentro de `<datos>/bios/`.
+    pub rel: &'static str,
+    /// Si falta, ¿el emulador funciona igual?
+    pub optional: bool,
+}
+
+pub const EXTRAS: &[Extra] = &[
+    Extra { id: "saturn_jp", group: "saturn", label: "Japón", rel: "ps1/sega_101.bin", optional: false },
+    Extra { id: "saturn_us", group: "saturn", label: "EE. UU. / Europa", rel: "ps1/mpr-17933.bin", optional: false },
+    Extra { id: "dc_boot", group: "dc", label: "BIOS", rel: "ps1/dc/dc_boot.bin", optional: true },
+    Extra { id: "dc_flash", group: "dc", label: "Flash", rel: "ps1/dc/dc_flash.bin", optional: true },
+    Extra { id: "naomi", group: "naomi", label: "naomi.zip", rel: "ps1/dc/naomi.zip", optional: false },
+    Extra { id: "naomi2", group: "naomi", label: "naomi2.zip", rel: "ps1/dc/naomi2.zip", optional: true },
+    Extra { id: "awbios", group: "naomi", label: "awbios.zip (Atomiswave)", rel: "ps1/dc/awbios.zip", optional: true },
+    Extra { id: "neogeo", group: "neogeo", label: "neogeo.zip", rel: "ps1/mame/bios/neogeo.zip", optional: false },
+    Extra { id: "xbox_mcpx", group: "xbox", label: "MCPX (mcpx_1.0.bin)", rel: "xbox/mcpx_1.0.bin", optional: false },
+    Extra { id: "xbox_flash", group: "xbox", label: "Flash", rel: "xbox/flash.bin", optional: false },
+];
+
+/// Nombre de cada grupo en pantalla.
+pub fn group_name(group: &str) -> &'static str {
+    match group {
+        "saturn" => "Saturn",
+        "dc" => "Dreamcast",
+        "naomi" => "Naomi / Atomiswave",
+        "neogeo" => "Neo Geo",
+        "xbox" => "Xbox",
+        _ => "",
+    }
+}
+
+/// BIOS de juegos sueltos de Naomi que Flycast busca junto a naomi.zip.
+const NAOMI_EXTRA_ZIPS: &[&str] = &["hod2bios", "f355bios", "f355dlx", "airlbios"];
+
+fn md5_hex(bytes: &[u8]) -> String {
+    use md5::{Digest, Md5};
+    Md5::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Reconoce una BIOS de las otras consolas. Devuelve la ruta (dentro de `bios/`) donde va.
+pub fn identify_extra(file: &str, bytes: &[u8]) -> Option<(&'static Extra, String)> {
+    let lower = file.to_ascii_lowercase();
+    let by_id = |id: &str| EXTRAS.iter().find(|e| e.id == id);
+    if let Some(stem) = lower.strip_suffix(".zip") {
+        if let Some(e) = EXTRAS.iter().find(|e| e.label.starts_with(&format!("{stem}.zip"))) {
+            return Some((e, e.rel.to_string()));
+        }
+        if NAOMI_EXTRA_ZIPS.contains(&stem) {
+            return by_id("naomi").map(|e| (e, format!("ps1/dc/{stem}.zip")));
+        }
+        return None;
+    }
+    let e = match (bytes.len(), md5_hex(bytes).as_str()) {
+        (_, "85ec9ca47d8f6807718151cbcca8b964") => by_id("saturn_jp"),
+        (_, "3240872c70984b6cbfda1586cab68dbe") => by_id("saturn_us"),
+        (512, _) => by_id("xbox_mcpx"),
+        (0x200000, _) => by_id("dc_boot"),
+        (0x20000, _) => by_id("dc_flash"),
+        (0x40000 | 0x100000, _) => by_id("xbox_flash"),
+        _ => None,
+    }?;
+    Some((e, e.rel.to_string()))
+}
+
+pub fn has_extra(data_dir: &Path, id: &str) -> bool {
+    EXTRAS.iter().find(|e| e.id == id).map(|e| data_dir.join("bios").join(e.rel).is_file()).unwrap_or(false)
+}
+
+/// Borra las BIOS de un grupo de `EXTRAS`.
+pub fn remove_group(data_dir: &Path, group: &str) -> Result<(), String> {
+    for e in EXTRAS.iter().filter(|e| e.group == group) {
+        let p = data_dir.join("bios").join(e.rel);
+        if p.is_file() {
+            std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+        }
+    }
+    if group == "naomi" {
+        for z in NAOMI_EXTRA_ZIPS {
+            let _ = std::fs::remove_file(retroarch_system(data_dir).join("dc").join(format!("{z}.zip")));
+        }
+    }
+    Ok(())
+}
+
 /// Guarda una BIOS en la carpeta de datos. Devuelve un mensaje para el usuario.
 pub fn import(data_dir: &Path, src: &Path) -> Result<String, String> {
     let bytes = std::fs::read(src).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
     let file = src.file_name().and_then(|n| n.to_str()).unwrap_or("bios.bin").to_string();
+    if let Some((e, rel)) = identify_extra(&file, &bytes) {
+        let target = data_dir.join("bios").join(rel);
+        std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&target, &bytes).map_err(|e| format!("No se pudo guardar la BIOS: {e}"))?;
+        return Ok(format!("BIOS de {} ({}) lista.", group_name(e.group), e.label));
+    }
     match identify(&bytes).map_err(|e| format!("{file}: {e}"))? {
         Kind::Ps1 { region, version } => {
             let d = dir(data_dir, "ps1");
@@ -162,9 +265,18 @@ pub struct Slot {
 }
 
 #[derive(Serialize, Clone)]
+pub struct Group {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub slots: Vec<Slot>,
+}
+
+#[derive(Serialize, Clone)]
 pub struct Status {
     pub ps1: Vec<Slot>,
     pub ps2: Vec<Slot>,
+    /// Saturn, Dreamcast, Naomi, Neo Geo y Xbox.
+    pub others: Vec<Group>,
 }
 
 pub fn status(data_dir: &Path) -> Status {
@@ -204,7 +316,16 @@ pub fn status(data_dir: &Path) -> Status {
     if ps2.is_empty() {
         ps2.push(Slot { label: "Cualquier región".into(), status: "falta", detail: "scph…bin".into() });
     }
-    Status { ps1, ps2 }
+    let mut others: Vec<Group> = vec![];
+    for e in EXTRAS {
+        let ok = data_dir.join("bios").join(e.rel).is_file();
+        let slot = Slot { label: e.label.to_string(), status: if ok { "ok" } else if e.optional { "opcional" } else { "falta" }, detail: e.rel.rsplit('/').next().unwrap_or("").to_string() };
+        match others.iter_mut().find(|g| g.id == e.group) {
+            Some(g) => g.slots.push(slot),
+            None => others.push(Group { id: e.group, name: group_name(e.group), slots: vec![slot] }),
+        }
+    }
+    Status { ps1, ps2, others }
 }
 
 fn ps2_files(data_dir: &Path) -> Vec<PathBuf> {
@@ -224,8 +345,10 @@ pub fn has_ps1(data_dir: &Path) -> bool {
 /// Devuelve `None` si no hay nada que indicar.
 pub fn retroarch_append_cfg(data_dir: &Path, exe_dir: Option<&Path>, extra: &[String]) -> Result<Option<PathBuf>, String> {
     let mut lines: Vec<String> = extra.to_vec();
-    if has_ps1(data_dir) {
-        lines.push(format!("system_directory = \"{}\"", dir(data_dir, "ps1").display().to_string().replace('\\', "/")));
+    let sys = retroarch_system(data_dir);
+    let any = walkdir::WalkDir::new(&sys).into_iter().filter_map(Result::ok).any(|e| e.file_type().is_file());
+    if any {
+        lines.push(format!("system_directory = \"{}\"", sys.display().to_string().replace('\\', "/")));
     }
     if let Some(auto) = exe_dir.map(|d| d.join("autoconfig")).filter(|d| d.is_dir()) {
         lines.push(format!("joypad_autoconfig_dir = \"{}\"", auto.display().to_string().replace('\\', "/")));
@@ -241,6 +364,12 @@ pub fn retroarch_append_cfg(data_dir: &Path, exe_dir: Option<&Path>, extra: &[St
 
 /// ¿Hay alguna BIOS de PS1 en las carpetas de RetroArch (por si la pusiste a mano)?
 pub fn retroarch_has_ps1(emu_dir: Option<&Path>) -> bool {
+    let names: Vec<&str> = PS1_SLOTS.iter().map(|(n, _, _)| *n).collect();
+    retroarch_has(emu_dir, &names)
+}
+
+/// ¿Está alguno de estos archivos en la carpeta "system" de RetroArch?
+pub fn retroarch_has(emu_dir: Option<&Path>, names: &[&str]) -> bool {
     let mut dirs: Vec<PathBuf> = vec![];
     let mut cfgs: Vec<PathBuf> = vec![];
     if let Some(d) = emu_dir {
@@ -273,7 +402,7 @@ pub fn retroarch_has_ps1(emu_dir: Option<&Path>) -> bool {
             dirs.push(p);
         }
     }
-    dirs.iter().any(|d| PS1_SLOTS.iter().any(|(n, _, _)| d.join(n).is_file()))
+    dirs.iter().any(|d| names.iter().any(|n| d.join(n).is_file()))
 }
 
 /// Dónde guarda PCSX2 su configuración, según cómo esté instalado.
@@ -452,6 +581,28 @@ mod tests {
         let st = status(&tmp);
         assert_eq!(st.ps1.iter().map(|s| s.status).collect::<Vec<_>>(), vec!["respaldo", "ok", "ok"]);
         assert!(retroarch_append_cfg(&tmp, None, &[]).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn extras() {
+        assert_eq!(identify_extra("NeoGeo.zip", b"x").map(|(e, _)| e.id), Some("neogeo"));
+        assert_eq!(identify_extra("hod2bios.zip", b"x").map(|(_, r)| r), Some("ps1/dc/hod2bios.zip".into()));
+        assert_eq!(identify_extra("juego.zip", b"x").map(|(e, _)| e.id), None);
+        assert_eq!(identify_extra("x.bin", &[0u8; 512]).map(|(e, _)| e.id), Some("xbox_mcpx"));
+        assert_eq!(identify_extra("x.bin", &vec![0u8; 0x200000]).map(|(e, _)| e.id), Some("dc_boot"));
+        // Una BIOS de PS1 (512 KB) no se confunde con la de Saturn.
+        assert!(identify_extra("scph5501.bin", &ps1(Some("3.0 11/18/96 A"))).is_none());
+        let tmp = std::env::temp_dir().join(format!("retrobox-bios-x-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let f = tmp.join("dc_flash.bin");
+        std::fs::write(&f, vec![1u8; 0x20000]).unwrap();
+        import(&tmp, &f).unwrap();
+        assert!(has_extra(&tmp, "dc_flash"));
+        assert!(retroarch_append_cfg(&tmp, None, &[]).unwrap().is_some());
+        remove_group(&tmp, "dc").unwrap();
+        assert!(!has_extra(&tmp, "dc_flash"));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

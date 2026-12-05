@@ -212,8 +212,8 @@ pub struct EmuControl {
 
 pub fn mode_of(key: &str) -> &'static str {
     match key {
-        "mesen" | "ppsspp" => "auto",
-        "retroarch_psx" => if cfg!(windows) { "auto" } else { "retrobox" },
+        "mesen" | "ppsspp" | "xemu" | "xenia" => "auto",
+        "retroarch_psx" | "retroarch_saturn" | "retroarch_dc" | "retroarch_mame" => if cfg!(windows) { "auto" } else { "retrobox" },
         "pcsx2" => "retrobox",
         "dolphin" => if cfg!(windows) { "retrobox" } else { "manual" },
         _ => "manual",
