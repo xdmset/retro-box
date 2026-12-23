@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, fileUrl, fmtAgo, fmtTime } from "../api";
+import { api, fileUrl, fmtAgo, fmtTime, thumbUrl } from "../api";
+import { useEdges } from "../hooks";
 import { useApp } from "../state";
 import { t } from "../i18n";
 import { Cover, gameColors, HeroCover } from "../components/Cover";
@@ -21,7 +22,7 @@ export function Journal() {
   const app = useApp();
   const { games, snap } = app;
   const stats = snap.data.stats;
-  const rowRef = useRef<HTMLDivElement>(null);
+  const [rowRef, row] = useEdges<HTMLDivElement>();
   const [bgId, setBgId] = useState<string | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const [shotOpen, setShotOpen] = useState<Shot | null>(null);
@@ -59,7 +60,7 @@ export function Journal() {
           {bgGame && (
             <div key={bgGame.id} className="jbg-inner" style={{ background: `radial-gradient(ellipse at 65% 30%, ${gameColors(bgGame.id).fg}, ${gameColors(bgGame.id).bg} 60%, transparent 85%)` }}>
               {bgGame.cover
-                ? <img src={fileUrl(bgGame.cover) ?? undefined} alt="" />
+                ? <img src={thumbUrl(bgGame.cover, 240) ?? undefined} alt="" />
                 : <div className="jbg-cover"><Cover id={bgGame.id} title={bgGame.title} fmt={app.sys(bgGame.system)?.fmt ?? "ps2"} h={620} /></div>}
             </div>
           )}
@@ -72,7 +73,7 @@ export function Journal() {
         ) : (
           <>
             <button className="arr round left" aria-label={t("Ver juegos anteriores")} onClick={() => rowRef.current?.scrollBy({ left: -320, behavior: "smooth" })}><IconLeft size={18} /></button>
-            <div className="jrow nosb" ref={rowRef}>
+            <div className="jrow fade-x nosb" ref={row}>
               {played.slice(0, 14).map((g, i) => {
                 const st = stats[g.id];
                 const gr = group(st.last_played);
@@ -84,7 +85,7 @@ export function Journal() {
                   <div key={g.id} className="jitem">
                     <span className="jgroup" style={{ visibility: show ? "visible" : "hidden" }}>{gr}</span>
                     <button className="bare jc-wrap" data-game-id={g.id} aria-label={g.title} onMouseEnter={hover} onFocus={hover} onClick={() => app.openGame(g.id, played.map((x) => x.id))}>
-                      <div className="jc">{i === 0 && g.cover ? <HeroCover image={g.cover} fmt={fmt} h={200} /> : <Cover id={g.id} title={g.title} fmt={fmt} h={200} image={g.cover} />}</div>
+                      <div className="jc">{i === 0 && g.cover ? <HeroCover image={g.cover} h={200} /> : <Cover id={g.id} title={g.title} fmt={fmt} h={200} image={g.cover} />}</div>
                       <span className="badge">{fmtTime(st.play_secs)}</span>
                     </button>
                   </div>
@@ -127,7 +128,7 @@ export function Journal() {
         <div className="shots">
           {sortedShots.slice(0, 4).map((s) => (
             <button key={s.path} className="card shot" onClick={() => setShotOpen(s)}>
-              <img src={fileUrl(s.path) ?? undefined} alt="" loading="lazy" />
+              <img src={thumbUrl(s.path, 420) ?? undefined} alt="" loading="lazy" />
               <span className="shot-label">{s.name} · {fmtAgo(s.modified)}</span>
             </button>
           ))}
@@ -135,7 +136,7 @@ export function Journal() {
       )}
 
       {shotOpen && (
-        <div className="overlay dark" data-modal onClick={() => setShotOpen(null)}>
+        <div className="overlay dark theme-dark" data-modal onClick={() => setShotOpen(null)}>
           <img className="shot-big" src={fileUrl(shotOpen.path) ?? undefined} alt={shotOpen.name} />
           <div className="row light">
             <span>{shotOpen.name} · {fmtAgo(shotOpen.modified)}</span>

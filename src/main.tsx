@@ -9,8 +9,9 @@ import "@fontsource/chakra-petch/600.css";
 import "@fontsource/chakra-petch/700.css";
 import "@fontsource/press-start-2p/400.css";
 import "./styles.css";
-import { api } from "./api";
+import { api, watchThumbs } from "./api";
 import { t } from "./i18n";
+import { watchRefresh } from "./refresh";
 import { AppProvider } from "./state";
 import App from "./App";
 import type { Snapshot } from "./types";
@@ -30,6 +31,8 @@ function Boot() {
   );
 }
 
+watchThumbs();
+watchRefresh();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Boot />

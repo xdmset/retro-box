@@ -2,7 +2,7 @@ import { convertFileSrc, invoke as rawInvoke, type InvokeArgs } from "@tauri-app
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { locale, t } from "./i18n";
 import { tb } from "./i18n/backend";
-import type { BiosStatus, EmuControl, EmuInfo, Game, GameMeta, GameOpts, GameStatus, UserGame, Settings, Shot, Snapshot } from "./types";
+import type { ArtKind, BiosStatus, EmuControl, EmuInfo, Game, GameMeta, GameOpts, GameStatus, UserGame, Settings, Shot, Snapshot } from "./types";
 
 /** Llama al backend; sus errores (en español) llegan traducidos al idioma de la interfaz. */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
@@ -30,7 +30,8 @@ export const api = {
   ps3Status: () => invoke<{ found: boolean; firmware: boolean }>("ps3_status"),
   ps3InstallFirmware: (pup: string) => invoke<void>("ps3_install_firmware", { pup }),
   screenshots: () => invoke<Shot[]>("list_screenshots"),
-  downloadMetadata: (force = false) => invoke<{ found: number; total: number }>("download_metadata", { force }),
+  /** `warning`: no se pudo renovar la base y se usó la que ya se tenía. */
+  downloadMetadata: (force = false) => invoke<{ found: number; total: number; warning: string | null }>("download_metadata", { force }).then((r) => ({ ...r, warning: r.warning && tb(r.warning) })),
   coverCandidates: (id: string, query?: string) => invoke<{ name: string; url: string }[]>("cover_candidates", { id, query }),
   setCoverFromLibretro: (id: string, name: string) => invoke<Game>("set_cover_from_libretro", { id, name }),
   controlsStatus: () => invoke<EmuControl[]>("controls_status"),
@@ -44,7 +45,8 @@ export const api = {
   downloadMissingBacks: () => invoke<{ done: number; total: number; found: number; errors: string[] }>("download_missing_backs"),
   downloadBack: (id: string) => invoke<Game>("download_back", { id }),
   setGameMeta: (id: string, meta: GameMeta | null) => invoke<void>("set_game_meta", { id, meta }),
-  gameSpine: (id: string) => invoke<string | null>("game_spine", { id }),
+  gameArt: (id: string, kinds: ArtKind[]) => invoke<Partial<Record<ArtKind, string>>>("game_art", { id, kinds }),
+  localSpines: () => invoke<Record<string, string>>("local_spines"),
   openDownloads: () => invoke<void>("open_downloads"),
   pads: () => invoke<{ id: number; name: string; guid: string }[]>("get_pads"),
   quit: () => invoke<void>("quit_app"),
@@ -66,6 +68,26 @@ export function fileUrl(path: string | null | undefined): string | null {
   const url = convertFileSrc(path);
   return bust[path] ? `${url}?v=${bust[path]}` : url;
 }
+
+/** Versión chica de una imagen local (ancho en px): las retículas no cargan la portada completa. */
+export function thumbUrl(path: string | null | undefined, width: number): string | null {
+  if (!path) return null;
+  return `${convertFileSrc(path, "mini")}?w=${Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2))}&v=${bust[path] ?? SESSION}`;
+}
+/** Si una miniatura no se pudo hacer (formato raro, archivo dañado…), su `<img>` pasa a la imagen original. */
+export function watchThumbs() {
+  const base = new URL(convertFileSrc("", "mini"), location.href).href;
+  window.addEventListener("error", (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.src.startsWith(base)) return;
+    const path = decodeURIComponent(img.src.slice(base.length).split("?")[0]);
+    img.src = fileUrl(path)!;
+  }, true);
+}
+
+/** Las miniaturas se quedan en la memoria de la ventana, pero solo de esta sesión: al reabrir la app se piden de
+ *  nuevo (ya hechas, del disco), por si la imagen original cambió. */
+const SESSION = Date.now().toString(36);
 
 /** "11 h 20 min" */
 export function fmtTime(secs: number): string {

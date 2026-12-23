@@ -101,7 +101,7 @@ pub struct Settings {
     pub last_version: String,
     /// Botones asignados a mano por emulador: emulador → botón de la consola → botón físico ("A", "LB"…).
     pub pad_map: BTreeMap<String, BTreeMap<String, String>>,
-    /// Cómo se ve la caja en la ficha del juego: "2d" (se gira con un botón) o "3d" (gira sola).
+    /// Cómo se ve la caja en la ficha del juego: "3d" (a medida real, se abre) o "2d" (se gira con un botón).
     pub box_view: String,
     /// Página de descargas que el usuario elige (se abre en el navegador). Vacío = sin botón.
     pub downloads_url: String,
@@ -109,6 +109,8 @@ pub struct Settings {
     pub auto_extract: bool,
     /// Al encontrar juegos nuevos, bajar sus metadatos, portadas y contraportadas.
     pub auto_fetch: bool,
+    /// Minutos sin usarse para que empiece la vitrina (0 = nunca).
+    pub showcase: u32,
 }
 
 impl Default for Settings {
@@ -126,10 +128,11 @@ impl Default for Settings {
             lang: "es".into(),
             last_version: String::new(),
             pad_map: BTreeMap::new(),
-            box_view: "2d".into(),
+            box_view: "3d".into(),
             downloads_url: String::new(),
             auto_extract: true,
             auto_fetch: true,
+            showcase: 5,
         }
     }
 }

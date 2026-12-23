@@ -55,6 +55,8 @@ export interface Settings {
   auto_extract: boolean;
   /** Bajar metadatos, portadas y contraportadas al encontrar juegos nuevos. */
   auto_fetch: boolean;
+  /** Minutos sin usarse para que empiece la vitrina (0 = nunca). */
+  showcase: number;
 }
 
 export interface Profile {
@@ -113,7 +115,15 @@ export interface GameMeta {
   shots?: string[];
   back?: string | null;
   spine?: string | null;
+  disc?: string | null;
+  cart?: string | null;
+  logo?: string | null;
+  marquee?: string | null;
+  fanart?: string | null;
 }
+
+/** Imágenes sueltas de un juego que se piden con `api.gameArt`. */
+export type ArtKind = "spine" | "disc" | "cart" | "logo" | "marquee" | "fanart";
 
 export interface SystemDef {
   id: string;
@@ -151,6 +161,8 @@ export interface Snapshot {
   platform: "windows" | "linux" | "macos";
   console_images: Record<string, string>;
   bios: BiosStatus;
+  /** Base de metadatos: sin bajar, de una versión anterior (sin discos, cartuchos ni logotipos) o al día. */
+  meta_base: "no" | "vieja" | "lista";
 }
 
 export interface BiosSlot {

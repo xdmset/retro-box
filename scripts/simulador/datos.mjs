@@ -31,16 +31,32 @@ const titles = [
   ["Shenmue", "dc", false], ["NiGHTS into Dreams...", "saturn", false], ["Street Fighter III: 3rd Strike", "cps3", false], ["The King of Fighters '98", "neogeo", false],
   ["Halo: Combat Evolved", "xbox", false], ["Halo 3", "x360", false], ["Demon's Souls", "ps3", false], ["Super Mario 3D Land", "n3ds", false], ["Mario Kart 8", "wiiu", false],
 ];
+// RETROBOX_ARTE=<carpeta>: arma la biblioteca con imágenes reales para revisar cajas, lomos, discos y logotipos.
+//   <carpeta>/<consola>__<Juego>__front.png   ·   <carpeta>/lb/<consola>__<Juego>__<back|spine|disc|cart|logo|marquee|fanart|shotN>.png
+const arte = process.env.RETROBOX_ARTE;
+const real = new Map();
+if (arte) {
+  const clave = (s) => s.normalize("NFD").replace(/_+(USA|World|Japan|Europe|Disc|Eur|En|U|D)(_.*)?$/g, "").replace(/[^a-z0-9]/gi, "").toLowerCase().replace(/^the|legendofzeldathe/, "").slice(0, 11);
+  const leer = (dir) => fs.readdirSync(dir).map((f) => [f, f.match(/^([a-z0-9]+)__(.+)__([a-z]+)(\d*)\.(png|jpe?g|webp)$/i)]).filter(([, m]) => m);
+  for (const dir of [arte, path.join(arte, "lb")]) for (const [f, m] of leer(dir)) {
+    const id = `${m[1]}|${clave(m[2])}`;
+    const o = real.get(id) ?? { system: m[1] === "arcade" ? "cps2" : m[1], title: m[2].replace(/_+(USA|World|Japan|Europe).*$/, "").replace(/___/g, " - ").replace(/__/g, ": ").replace(/_/g, " ").trim(), shots: [] };
+    if (m[3] === "shot") o.shots.push(path.join(dir, f)); else o[m[3]] ??= path.join(dir, f);
+    real.set(id, o);
+  }
+  titles.length = 0;
+  for (const o of real.values()) if (systems.some((s) => s.id === o.system)) titles.push([o.title, o.system, o]);
+}
 const now = Math.floor(Date.now() / 1000);
 const games = titles.map(([title, system, c], i) => ({
   id: `g${String(i).padStart(2, "0")}`, title, stem: title, system, path: `/juegos/${title}.bin`, size: 123456789, region: "USA",
-  added_at: now - i * 1000, cover: c ? cover : null, back: null, discs: [],
+  added_at: now - i * 1000, cover: c?.system ? c.front ?? null : c ? cover : null, back: c?.back ?? null, discs: [],
 }));
 const stats = {}, sessions = [];
 games.slice(0, 9).forEach((g, i) => {
   stats[g.id] = { play_secs: (9 - i) * 4000, last_played: now - i * 90000, launches: 9 - i };
 });
-for (let d = 0; d < 30; d += 1 + (d % 3)) sessions.push({ id: games[d % 6].id, start: now - d * 86400 - 3600, secs: 600 + ((d * 977) % 5400) });
+for (let d = 0, r = 7; d < 340; d++) { r = (r * 48271) % 2147483647; if (r % 100 < (d % 90 < 45 ? 62 : 24)) sessions.push({ id: games[r % 9].id, start: now - d * 86400 - 3600, secs: 300 + (r % 11000) }); }
 sessions.sort((a, b) => a.start - b.start);
 
 const meta = {
@@ -48,6 +64,12 @@ const meta = {
 };
 Object.entries({ g01: ["Action, Adventure", "1998-11-21", "E - Everyone"], g02: ["Platform", "1990-11-21", ""], g03: ["Shooter, Stealth", "2004-11-17", "M - Mature"], g04: ["Adventure, Role-Playing", "2004-09-16", "E - Everyone"], g05: ["Platform", "1992-11-21", ""], g06: ["Fighting", "2001-12-03", "T - Teen"], g07: ["Role-Playing, Strategy", "2007-10-09", "T - Teen"] })
   .forEach(([id, [genres, release, esrb]]) => { meta[id] = { name: "x", overview: "Texto de prueba.", esrb, release, genres, developer: "Dev", publisher: "Pub", players: 1, rating: 4, shots: [], back: null }; });
+
+// Con imágenes reales, cada juego trae las suyas (rutas completas: el backend simulado las devuelve tal cual).
+if (arte) titles.forEach(([title, , o], i) => {
+  const id = `g${String(i).padStart(2, "0")}`;
+  meta[id] = { ...meta.g00, genres: ["Action", "Adventure", "Platform", "Fighting", "Role-Playing"][i % 5], release: `${1986 + (i * 7) % 28}-0${1 + (i % 9)}-15`, name: title, back: null, shots: o.shots, players: 2, spine: o.spine, disc: o.disc, cart: o.cart, logo: o.logo, marquee: o.marquee, fanart: o.fanart };
+});
 
 let console_images = {};
 try {
@@ -58,11 +80,11 @@ try {
 const emu = (key, name, license, consoles, flatpak, found, extra = {}) => ({ key, name, license, consoles, default_args: "{fs} {rom}", config: { enabled: true, path: "", args: "" }, found: found ? `/x/${key}` : null, flatpak, downloadable: false, core: "", core_ok: false, ...extra });
 export const snapshot = {
   data: {
-    settings: { rom_dirs: ["/home/usuario/Documentos/juegos"], theme: "dark", scanlines: false, sounds: false, start_fullscreen: false, covers: { libretro: true, own: true }, own_covers_dir: null, screenshots_dir: null, emulators: {}, lang: "es", last_version: "0.0.0" },
+    settings: { rom_dirs: ["/home/usuario/Documentos/juegos"], theme: "dark", box_view: "2d", showcase: 0, scanlines: false, sounds: false, start_fullscreen: false, covers: { libretro: true, own: true }, own_covers_dir: null, screenshots_dir: null, emulators: {}, lang: "es", last_version: "0.0.0" },
     library: games, stats, favorites: ["g00", "g03"], profile: { name: "Jugador Uno", color: 0, photo: null }, game_opts: {},
     meta, meta_es: {}, user: { g00: { rating: 4.5, status: "completado" }, g02: { rating: 3, status: "jugando" } }, sessions,
   },
-  systems,
+  systems, meta_base: "lista",
   emulators: [emu("mesen", "Mesen 2", "GPL-3.0", "NES · SNES · Game Boy", null, true), emu("mgba", "mGBA", "MPL-2.0", "Game Boy Advance", "io.mgba.mGBA", true), emu("ares", "ares", "ISC", "Mega Drive · N64", "dev.ares.ares", false), emu("retroarch_psx", "RetroArch + Beetle PSX", "GPL", "PlayStation", "org.libretro.RetroArch", true), emu("pcsx2", "PCSX2", "GPL-3.0", "PlayStation 2", "net.pcsx2.PCSX2", true), emu("dolphin", "Dolphin", "GPL-2.0+", "GameCube · Wii", "org.DolphinEmu.dolphin-emu", false), emu("ppsspp", "PPSSPP", "GPL-2.0+", "PSP", "org.ppsspp.PPSSPP", true), emu("melonds", "melonDS", "GPL-3.0", "Nintendo DS", "net.kuribo64.melonDS", true),
     emu("retroarch_saturn", "RetroArch + Beetle Saturn", "GPL-2.0", "Saturn", "org.libretro.RetroArch", true, { core: "mednafen_saturn_libretro", core_ok: true, downloadable: true }),
     emu("retroarch_dc", "RetroArch + Flycast", "GPL-2.0", "Dreamcast · Naomi", "org.libretro.RetroArch", true, { core: "flycast_libretro", core_ok: true, downloadable: true }),

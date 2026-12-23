@@ -164,7 +164,8 @@ export function useMetaDownload() {
   const app = useApp();
   const [progress, setProgress] = useState<{ stage: string; done: number; total: number } | null>(null);
   useEffect(() => {
-    const p = on<{ stage: string; done: number; total: number }>("meta-progress", setProgress);
+    // Llega `null` al terminar, aunque la descarga la haya empezado otra parte (la renovación automática, un escaneo).
+    const p = on<{ stage: string; done: number; total: number } | null>("meta-progress", setProgress);
     return () => { p.then((f) => f()); };
   }, []);
   const run = async (force = false) => {
@@ -172,7 +173,8 @@ export function useMetaDownload() {
     try {
       const r = await api.downloadMetadata(force);
       await app.refresh();
-      app.toast(r.total ? t("Metadatos listos: {found} de {total} juegos", { found: r.found, total: r.total }) : t("Metadatos descargados. Agrega juegos para verlos."));
+      if (r.warning) app.toast(t("No se pudo actualizar la base; se siguen usando los datos que ya tenías. {error}", { error: r.warning }));
+      else app.toast(r.total ? t("Metadatos listos: {found} de {total} juegos", { found: r.found, total: r.total }) : t("Metadatos descargados. Agrega juegos para verlos."));
     } catch (e) {
       app.toast(String(e));
     } finally {
@@ -199,9 +201,10 @@ export function MetaSection() {
       <p className="muted small">
         {t("Descripción, clasificación ESRB, fecha de salida, género y estudio de cada juego, desde la base pública de LaunchBox Games DB (en inglés). Se descarga una vez (~110 MB) y luego funciona sin internet.")}
       </p>
+      {app.snap.meta_base === "vieja" && <p className="notice small">{t("Tu base es de una versión anterior: actualízala para ver los discos, cartuchos y logotipos reales de tus juegos.")}</p>}
       <p className="small">{n ? t("{n} de {total} juegos tienen metadatos.", { n, total: app.games.length }) : t("Todavía no descargas metadatos.")}</p>
       <div className="row">
-        <button className="btn pri" disabled={busy} onClick={() => run(false)}>{label ?? t("Descargar metadatos")}</button>
+        <button className="btn pri" disabled={busy} onClick={() => run(false)}>{label ?? (app.snap.meta_base === "vieja" ? t("Actualizar metadatos") : t("Descargar metadatos"))}</button>
         <div className="bar-track grow"><div className="bar-fill" style={{ width: `${pct}%` }} /></div>
       </div>
       {n > 0 && !busy && <button className="chip" onClick={() => run(true)}>{t("Actualizar la base (juegos nuevos)")}</button>}

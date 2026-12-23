@@ -35,6 +35,8 @@ export function MetaEditor({ game, onClose }: { game: Game; onClose: () => void 
 
   const save = async () => {
     const meta: GameMeta = {
+      // Lo que no se edita aquí (capturas, lomo, disco, logotipo…) se queda como está.
+      ...cur,
       name: cur?.name || game.title,
       overview: f.overview.trim(),
       esrb: f.esrb,
@@ -44,9 +46,6 @@ export function MetaEditor({ game, onClose }: { game: Game; onClose: () => void 
       publisher: f.publisher.trim(),
       players: f.players ? Math.max(1, parseInt(f.players, 10) || 1) : null,
       rating: cur?.rating ?? null,
-      shots: cur?.shots ?? [],
-      back: cur?.back ?? null,
-      spine: cur?.spine ?? null,
     };
     try {
       await api.setGameMeta(game.id, meta);
@@ -60,9 +59,9 @@ export function MetaEditor({ game, onClose }: { game: Game; onClose: () => void 
   const reset = async () => {
     try {
       await api.setGameMeta(game.id, null);
-      await api.downloadMetadata(false).catch(() => {});
+      const error = await api.downloadMetadata(false).then(() => null, (e) => String(e));
       await app.refresh();
-      app.toast(t("Se usan otra vez los datos de LaunchBox"));
+      app.toast(error ?? t("Se usan otra vez los datos de LaunchBox"));
       onClose();
     } catch (e) {
       app.toast(String(e));

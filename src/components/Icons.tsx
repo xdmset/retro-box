@@ -24,3 +24,12 @@ export const IconCamera = ({ size }: P) => <svg {...s(size)} strokeWidth={1.8}><
 export const IconFolder = ({ size }: P) => <svg {...s(size)}><path d="M3 6h6l2 2h10v11H3z" /></svg>;
 export const IconX = ({ size }: P) => <svg {...s(size)}><path d="M6 6l12 12M18 6L6 18" /></svg>;
 export const IconPlay = ({ size }: P) => <svg {...s(size)} fill="currentColor" stroke="none"><path d="M7 4l13 8-13 8z" /></svg>;
+export const IconDown = ({ size }: P) => <svg {...s(size)} strokeWidth={2.5}><path d="M5 9l7 7 7-7" /></svg>;
+export const IconCheck = ({ size }: P) => <svg {...s(size)} strokeWidth={2.6}><path d="M4.5 12.5l5 5 10-11" /></svg>;
+export const IconFilter = ({ size }: P) => <svg {...s(size)}><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.6" /><circle cx="8" cy="17" r="2.6" /></svg>;
+/** Caja abierta con un disco asomando. */
+export const IconBoxOpen = ({ size }: P) => <svg {...s(size)} strokeWidth={1.9}><path d="M4 5.5l7 1.6v13.4l-7-1.6z" /><path d="M11 7.1l9-2.6v13.4l-9 2.6" /><circle cx="15.6" cy="12.4" r="2.7" /></svg>;
+/** Libros en una repisa. */
+export const IconShelf = ({ size }: P) => <svg {...s(size)} strokeWidth={2}><path d="M5 4v13M9 4v13M13 6v11" /><path d="M16.5 6.5l3 10" /><path d="M3 20h18" /></svg>;
+export const IconDice = ({ size }: P) => <svg {...s(size)} strokeWidth={1.9}><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><g fill="currentColor" stroke="none"><circle cx="8.4" cy="8.4" r="1.4" /><circle cx="15.6" cy="8.4" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="8.4" cy="15.6" r="1.4" /><circle cx="15.6" cy="15.6" r="1.4" /></g></svg>;
+export const IconExpand = ({ size }: P) => <svg {...s(size)}><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" /></svg>;

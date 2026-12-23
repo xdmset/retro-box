@@ -4,6 +4,21 @@ import { tk } from "./i18n";
 // al mostrarse; su inglés va en i18n/en.ts. La más nueva va primero.
 export const CHANGELOG: { version: string; items: string[] }[] = [
   {
+    version: "0.2.0",
+    items: [
+      tk("Cajas 3D como las de verdad: cada consola con sus medidas, su plástico o cartón y el lomo y la contraportada reales. Ábrelas y saca el disco o el cartucho."),
+      tk("Los juegos de arcade se ven como un mueble recreativo, con su marquesina y la pantalla encendida."),
+      tk("Vista de estante en la Biblioteca: tu colección parada en repisas, con sus lomos reales y a escala."),
+      tk("\"Sorpréndeme\" elige por ti cuando no sabes qué jugar."),
+      tk("Vitrina: tras unos minutos sin usar Retro Box, tus juegos desfilan en 3D (se ajusta en Apariencia)."),
+      tk("La ficha muestra el logotipo y la ilustración del juego, y al jugar aparece su disco o cartucho."),
+      tk("En el Diario, tu año jugando día por día, tus rachas y el tiempo por consola."),
+      tk("Más ligero: portadas en miniatura y una Biblioteca que solo dibuja lo que se ve, aunque tengas miles de juegos."),
+      tk("Con el control: LT/RT saltan de letra, el stick derecho gira la caja y al presionarlo se abre. Ahora se llega a todos los botones y, al regresar, sigues en el juego en el que ibas."),
+      tk("El tema claro se lee mejor."),
+    ],
+  },
+  {
     version: "0.1.8",
     items: [
       tk("12 consolas nuevas: Dreamcast, Saturn, Naomi, Neo Geo, CPS-1, CPS-2, CPS-3, Xbox, Xbox 360, PS3, 3DS y Wii U (todas con emuladores de código abierto)."),

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { t } from "../i18n";
 
 // Teclado en pantalla para escribir con el control. Escribe en vivo sobre el campo de texto
@@ -59,7 +60,8 @@ export function Keyboard({ target, onClose, bind }: Props) {
     return () => bind(null);
   });
 
-  return (
+  // Al final de la ventana, después del cuadro de diálogo que se esté llenando: el foco va a lo de más arriba.
+  return createPortal(
     <div className="overlay osk-wrap" data-modal>
       <div className="pill osk">
         <div className="osk-label">{label}</div>
@@ -89,6 +91,7 @@ export function Keyboard({ target, onClose, bind }: Props) {
           <span><b className="key">Select</b>{t("Cancelar")}</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.querySelector(".shell") ?? document.body,
   );
 }

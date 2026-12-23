@@ -1,7 +1,9 @@
 import { tb } from "./i18n/backend";
 import { setLang, t } from "./i18n";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, fmtTime, on } from "./api";
+import { releaseEngine } from "./box3d";
+import { play, setSounds } from "./sound";
 import type { EmuInfo, Game, GameOpts, GameStatus, Screen, Settings, Snapshot, SystemDef } from "./types";
 
 interface Playing {
@@ -29,7 +31,6 @@ interface Ctx {
   sysFilter: string | null;
   setSysFilter: (s: string | null) => void;
   toast: (msg: string) => void;
-  toastMsg: string;
   playing: Playing | null;
   launch: (id: string) => Promise<void>;
   toggleFav: (id: string) => Promise<void>;
@@ -48,8 +49,6 @@ interface Ctx {
   setUserGame: (id: string, rating: number, status: GameStatus) => Promise<void>;
   powerOpen: boolean;
   setPowerOpen: (b: boolean) => void;
-  focusedGame: string | null;
-  setFocusedGame: (id: string | null) => void;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -58,6 +57,21 @@ export function useApp(): Ctx {
   const c = useContext(AppCtx);
   if (!c) throw new Error("useApp fuera de AppProvider");
   return c;
+}
+
+// Los avisos viven fuera del contexto: mostrar uno no vuelve a dibujar toda la app.
+let toastMsg = "";
+let toastTimer = 0;
+const toastSubs = new Set<() => void>();
+function setToast(msg: string) { toastMsg = msg; toastSubs.forEach((f) => f()); }
+function toast(msg: string) {
+  window.clearTimeout(toastTimer);
+  setToast(msg);
+  toastTimer = window.setTimeout(() => setToast(""), Math.min(6000, 2600 + msg.length * 28));
+}
+/** Aviso que se está mostrando ("" = ninguno). */
+export function useToast(): string {
+  return useSyncExternalStore((f) => { toastSubs.add(f); return () => { toastSubs.delete(f); }; }, () => toastMsg);
 }
 
 export function AppProvider({ initial, children }: { initial: Snapshot; children: ReactNode }) {
@@ -70,25 +84,41 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
   const [browse, setBrowse] = useState<string[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [sysFilter, setSysFilter] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState("");
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [scanning, setScanning] = useState(false);
   const [powerOpen, setPowerOpen] = useState(false);
-  const [focusedGame, setFocusedGame] = useState<string | null>(null);
-  const toastTimer = useRef<number>(0);
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
 
-  const toast = useCallback((msg: string) => {
-    window.clearTimeout(toastTimer.current);
-    setToastMsg(msg);
-    toastTimer.current = window.setTimeout(() => setToastMsg(""), 3200);
+  // Todo cambio hecho aquí pasa por `change`: si ocurre uno mientras llega el estado completo del
+  // backend, ese estado ya es viejo y se pide otra vez (si no, el cambio se perdería en pantalla).
+  const changes = useRef(0);
+  const change = useCallback((f: (s: Snapshot) => Snapshot) => { changes.current++; setSnap(f); }, []);
+  // Los ajustes se guardan uno a la vez y en orden: cada guardado los manda todos, y si el más viejo
+  // llegara al último borraría lo nuevo.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const refresh = useCallback(async () => {
+    for (;;) {
+      const n = changes.current;
+      await saving.current;
+      const s = await api.getState();
+      if (n === changes.current) { setSnap(s); return; }
+    }
   }, []);
-
-  const refresh = useCallback(async () => setSnap(await api.getState()), []);
+  /** Juegos que se están abriendo. */
+  const launching = useRef(new Set<string>());
+  const settings = snap.data.settings;
+  useLayoutEffect(() => { setSounds(settings.sounds); }, [settings.sounds]);
 
   // Eventos del backend: inicio y fin de partida.
   useEffect(() => {
     const un = [
-      on<string>("game-started", () => {}),
+      // También cubre los juegos en línea, que no pasan por `launch`.
+      on<string>("game-started", (id) => {
+        const { data, systems, emulators } = snapRef.current;
+        const emu = systems.find((x) => x.id === data.library.find((g) => g.id === id)?.system)?.emulator;
+        setPlaying({ id, emu: emulators.find((e) => e.key === emu)?.name ?? t("El emulador"), since: Date.now() });
+      }),
       // Descompresión de juegos al escanear.
       on<{ done: number; total: number; name: string }>("extract-progress", (e) => {
         toast(e.done < e.total
@@ -103,11 +133,33 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
       }),
     ];
     return () => { un.forEach((p) => p.then((f) => f())); };
-  }, [refresh, toast]);
+  }, [refresh]);
+
+  // La memoria de video es para el emulador mientras se juega.
+  useEffect(() => { if (playing) releaseEngine(); }, [playing]);
+
+  // La base de una versión anterior no trae discos, cartuchos ni logotipos: se renueva sola una vez,
+  // si se permite bajar datos automáticamente.
+  const wantsBase = snap.meta_base === "vieja" && settings.auto_fetch && snap.data.library.length > 0;
+  useEffect(() => {
+    if (!wantsBase) return;
+    const timer = window.setTimeout(async () => {
+      toast(t("Actualizando la base de juegos en segundo plano (110 MB): trae discos, cartuchos y logotipos reales…"));
+      try {
+        await api.downloadMetadata(false);
+        await refresh();
+        toast(t("Listo: tus juegos ya muestran sus discos, cartuchos y logotipos reales"));
+      } catch { /* sin internet: se intenta la próxima vez */ }
+    }, 9000);
+    return () => window.clearTimeout(timer);
+  }, [wantsBase, refresh]);
 
   const sysMap = useMemo(() => new Map(snap.systems.map((s) => [s.id, s])), [snap.systems]);
 
-  const value: Ctx = {
+  const byId = useMemo(() => new Map(snap.data.library.map((g) => [g.id, g])), [snap.data.library]);
+  const favs = useMemo(() => new Set(snap.data.favorites), [snap.data.favorites]);
+
+  const value = useMemo<Ctx>(() => ({
     snap,
     games: snap.data.library,
     sys: (id) => sysMap.get(id),
@@ -126,7 +178,7 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
       });
     },
     canBack: screen !== "library",
-    current: snap.data.library.find((g) => g.id === currentId) ?? null,
+    current: (currentId && byId.get(currentId)) || null,
     openGame: (id, list) => {
       if (list?.length) setBrowse(list);
       else setBrowse((b) => (b.includes(id) ? b : [...snap.data.library].sort((a, b2) => a.title.localeCompare(b2.title)).map((g) => g.id)));
@@ -143,33 +195,45 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     neighbors: (() => {
       const i = currentId ? browse.indexOf(currentId) : -1;
       if (i < 0 || browse.length < 2) return { prev: null, next: null };
-      const find = (id: string) => snap.data.library.find((g) => g.id === id) ?? null;
+      const find = (id: string) => byId.get(id) ?? null;
       return { prev: find(browse[(i - 1 + browse.length) % browse.length]), next: find(browse[(i + 1) % browse.length]) };
     })(),
     sysFilter,
     setSysFilter,
     toast,
-    toastMsg,
     playing,
     launch: async (id) => {
+      // Con doble clic llegan dos: el segundo no cuenta.
+      if (launching.current.has(id) || playing) return;
+      launching.current.add(id);
+      const slow = window.setTimeout(() => toast(t("Abriendo {title}…", { title: byId.get(id)?.title ?? "" })), 1200);
       try {
+        play("launch");
         const emu = await api.launch(id);
-        setPlaying({ id, emu, since: Date.now() });
+        // "En juego" lo enciende y lo apaga el backend (`game-started` y `game-ended`): si el emulador se
+        // cierra al instante, esta respuesta llega después y no debe volver a encenderlo.
+        setPlaying((p) => (p?.id === id ? { ...p, emu } : p));
       } catch (e) {
         toast(String(e));
+      } finally {
+        window.clearTimeout(slow);
+        launching.current.delete(id);
       }
     },
     toggleFav: async (id) => {
       const fav = await api.toggleFavorite(id);
-      setSnap((s) => ({ ...s, data: { ...s.data, favorites: fav ? [...s.data.favorites, id] : s.data.favorites.filter((f) => f !== id) } }));
+      play(fav ? "fav" : "back");
+      change((s) => ({ ...s, data: { ...s.data, favorites: fav ? [...s.data.favorites, id] : s.data.favorites.filter((f) => f !== id) } }));
       toast(fav ? t("Añadido a favoritos") : t("Quitado de favoritos"));
     },
-    isFav: (id) => snap.data.favorites.includes(id),
+    isFav: (id) => favs.has(id),
     saveSettings: async (settings) => {
-      setSnap((s) => ({ ...s, data: { ...s.data, settings } }));
+      change((s) => ({ ...s, data: { ...s.data, settings } }));
+      const job = saving.current.then(() => api.saveSettings(settings));
+      saving.current = job.catch(() => {});
       try {
-        const emulators = await api.saveSettings(settings);
-        setSnap((s) => ({ ...s, emulators }));
+        const emulators = await job;
+        change((s) => ({ ...s, emulators }));
       } catch (e) {
         toast(String(e));
       }
@@ -180,7 +244,7 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
       try {
         const before = new Set(snap.data.library.map((g) => g.id));
         const games = await api.scan();
-        setSnap((s) => ({ ...s, data: { ...s.data, library: games } }));
+        change((s) => ({ ...s, data: { ...s.data, library: games } }));
         toast(games.length === 1 ? t("Biblioteca actualizada: 1 juego") : games.length ? t("Biblioteca actualizada: {n} juegos", { n: games.length }) : t("No se encontraron juegos en tus carpetas"));
         // Juegos nuevos: se bajan solos sus metadatos, portadas y contraportadas (si está activado).
         const nuevos = games.filter((g) => !before.has(g.id)).length;
@@ -190,7 +254,7 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
             try { await api.downloadMetadata(false); } catch { /* sin internet: se intenta la próxima vez */ }
             try { if (snap.data.settings.covers.libretro) await api.downloadCovers(); } catch { /* idem */ }
             try { await api.downloadMissingBacks(); } catch { /* idem */ }
-            setSnap(await api.getState());
+            await refresh();
             toast(t("Listo: datos y portadas de tus juegos nuevos"));
           })();
         }
@@ -203,15 +267,15 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
     scanning,
     setGameOpts: async (id, o) => {
       await api.setGameOpts(id, o);
-      setSnap((s) => ({ ...s, data: { ...s.data, game_opts: { ...s.data.game_opts, [id]: o } } }));
+      change((s) => ({ ...s, data: { ...s.data, game_opts: { ...s.data.game_opts, [id]: o } } }));
     },
     refresh,
-    setProfileLocal: (p) => setSnap((s) => ({ ...s, data: { ...s.data, profile: { ...s.data.profile, ...p } } })),
-    updateGame: (g) => setSnap((s) => ({ ...s, data: { ...s.data, library: s.data.library.map((x) => (x.id === g.id ? g : x)) } })),
+    setProfileLocal: (p) => change((s) => ({ ...s, data: { ...s.data, profile: { ...s.data.profile, ...p } } })),
+    updateGame: (g) => change((s) => ({ ...s, data: { ...s.data, library: s.data.library.map((x) => (x.id === g.id ? g : x)) } })),
     setUserGame: async (id, rating, status) => {
       try {
         const u = await api.setGameUser(id, rating, status);
-        setSnap((s) => {
+        change((s) => {
           const user = { ...(s.data.user ?? {}) };
           if (!u.rating && !u.status) delete user[id]; else user[id] = u;
           return { ...s, data: { ...s.data, user } };
@@ -220,12 +284,10 @@ export function AppProvider({ initial, children }: { initial: Snapshot; children
         toast(String(e));
       }
     },
-    mergeMetaEs: (items) => setSnap((s) => ({ ...s, data: { ...s.data, meta_es: { ...(s.data.meta_es ?? {}), ...items } } })),
+    mergeMetaEs: (items) => change((s) => ({ ...s, data: { ...s.data, meta_es: { ...(s.data.meta_es ?? {}), ...items } } })),
     powerOpen,
     setPowerOpen,
-    focusedGame,
-    setFocusedGame,
-  };
+  }), [snap, sysMap, byId, favs, screen, browse, currentId, sysFilter, playing, scanning, powerOpen, refresh]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

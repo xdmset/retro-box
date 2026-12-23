@@ -15,13 +15,19 @@ const BASE: &str = "https://thumbnails.libretro.com";
 /// La lista de imágenes se vuelve a bajar si tiene más de 14 días.
 const INDEX_MAX_AGE: Duration = Duration::from_secs(14 * 24 * 3600);
 
+/// Un solo cliente para toda la app: así se reutilizan las conexiones ya abiertas.
 pub fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let c = reqwest::Client::builder()
         .user_agent("RetroBox/0.1 (launcher personal; https://github.com)")
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(30))
         .build()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| c).clone())
 }
 
 /// Saca los nombres de archivo .png de una página "Index of" de Apache.
@@ -185,12 +191,29 @@ fn key(title: &str) -> String {
     t.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
+/// Lista de una consola ya preparada para buscar: calcular la clave de miles de nombres por cada juego
+/// tardaba varios segundos en bibliotecas grandes.
+pub struct Names<'a> {
+    exact: std::collections::HashSet<&'a str>,
+    by_key: HashMap<String, Vec<&'a String>>,
+}
+
+impl<'a> Names<'a> {
+    pub fn new(names: &'a [String]) -> Self {
+        let mut by_key: HashMap<String, Vec<&'a String>> = HashMap::new();
+        for n in names {
+            by_key.entry(key(n)).or_default().push(n);
+        }
+        Self { exact: names.iter().map(String::as_str).collect(), by_key }
+    }
+}
+
 /// Elige el mejor nombre de la lista para un juego. Devuelve `None` si ninguno coincide.
-pub fn best_match<'a>(game: &Game, names: &'a [String]) -> Option<&'a String> {
+pub fn best_match(game: &Game, names: &Names) -> Option<String> {
     // 1) Si el archivo ya tiene el nombre exacto de libretro, se usa directo.
     let exact = thumb_name(&game.stem);
-    if let Some(n) = names.iter().find(|n| **n == exact) {
-        return Some(n);
+    if names.exact.contains(exact.as_str()) {
+        return Some(exact);
     }
     // 2) Mismo título; se puntúa por región, disco y versiones raras.
     let want = key(&game.title);
@@ -198,10 +221,7 @@ pub fn best_match<'a>(game: &Game, names: &'a [String]) -> Option<&'a String> {
         return None;
     }
     let mut best: Option<(&String, i32)> = None;
-    for n in names {
-        if key(n) != want {
-            continue;
-        }
+    for n in names.by_key.get(&want)?.iter().copied() {
         let low = n.to_lowercase();
         let mut score = 0;
         match (&game.region, systems::region(n)) {
@@ -223,7 +243,7 @@ pub fn best_match<'a>(game: &Game, names: &'a [String]) -> Option<&'a String> {
             best = Some((n, score));
         }
     }
-    best.map(|(n, _)| n)
+    best.map(|(n, _)| n.clone())
 }
 
 pub struct CoverResult {
@@ -232,7 +252,10 @@ pub struct CoverResult {
     pub errors: Vec<String>,
 }
 
-/// Descarga los frentes que falten. `progress(hechos, total, encontrados)` se llama después de cada juego.
+/// Portadas que se bajan a la vez.
+const PARALLEL: usize = 4;
+
+/// Descarga los frentes que falten. `progress(hechos, total, encontrados)` se llama conforme avanza.
 pub async fn download_missing(data_dir: &Path, games: &[Game], mut progress: impl FnMut(usize, usize, usize)) -> Result<CoverResult, String> {
     let client = client()?;
     let mut by_system: HashMap<&str, Vec<&Game>> = HashMap::new();
@@ -258,25 +281,41 @@ pub async fn download_missing(data_dir: &Path, games: &[Game], mut progress: imp
                 continue;
             }
         };
-        for g in list {
-            if let Some(name) = best_match(g, &names) {
-                // Si la fuente principal falla con esta imagen, se intenta la otra.
-                let other = if source == Source::Libretro { Source::GitHub } else { Source::Libretro };
-                let mut bytes = fetch_image(&client, source, sys, name).await;
-                if bytes.is_none() {
-                    bytes = fetch_image(&client, other, sys, name).await;
+        let ready = Names::new(&names);
+        let dir = cache_dir(data_dir, sys_id);
+        let _ = std::fs::create_dir_all(&dir);
+        // Los que no tienen portada en la lista se cuentan de una vez.
+        let wanted: Vec<(String, PathBuf)> = list
+            .iter()
+            // Se guarda con el nombre del archivo del usuario para que la búsqueda local la encuentre.
+            .filter_map(|g| Some((best_match(g, &ready)?, dir.join(format!("{}.png", thumb_name(&g.stem))))))
+            .collect();
+        done += list.len() - wanted.len();
+        progress(done, total, found);
+        for group in wanted.chunks(PARALLEL) {
+            let tasks: Vec<_> = group
+                .iter()
+                .cloned()
+                .map(|(name, file)| {
+                    let client = client.clone();
+                    tauri::async_runtime::spawn(async move {
+                        // Si la fuente principal falla con esta imagen, se intenta la otra.
+                        let other = if source == Source::Libretro { Source::GitHub } else { Source::Libretro };
+                        let mut bytes = fetch_image(&client, source, sys, &name).await;
+                        if bytes.is_none() {
+                            bytes = fetch_image(&client, other, sys, &name).await;
+                        }
+                        bytes.map(|b| std::fs::write(file, b).is_ok()).unwrap_or(false)
+                    })
+                })
+                .collect();
+            for t in tasks {
+                if t.await.unwrap_or(false) {
+                    found += 1;
                 }
-                if let Some(bytes) = bytes {
-                    let dir = cache_dir(data_dir, &g.system);
-                    // Se guarda con el nombre del archivo del usuario para que la búsqueda local lo encuentre.
-                    if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join(format!("{}.png", thumb_name(&g.stem))), &bytes).is_ok() {
-                        found += 1;
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(120)).await;
+                done += 1;
+                progress(done, total, found);
             }
-            done += 1;
-            progress(done, total, found);
         }
     }
     Ok(CoverResult { found, total, errors })
@@ -721,10 +760,12 @@ mod tests {
             "Parasite Eve (USA) (Disc 2)", "Parasite Eve (USA)", "Parasite Eve II (USA)", "Parasite Eve - Special CD-ROM (Japan)",
         ].iter().map(|s| s.to_string()).collect();
         let g = game("(PS1) Parasite Eve [NTSC-U] [SLUS-00662] [CD1]");
-        assert_eq!(best_match(&g, &names).map(String::as_str), Some("Parasite Eve (USA)"));
+        let names = Names::new(&names);
+        assert_eq!(best_match(&g, &names).as_deref(), Some("Parasite Eve (USA)"));
         let g = game("Parasite Eve (Japan) (Disc 2)");
-        assert_eq!(best_match(&g, &names).map(String::as_str), Some("Parasite Eve (Japan)"));
+        assert_eq!(best_match(&g, &names).as_deref(), Some("Parasite Eve (Japan)"));
         let names: Vec<String> = vec!["Legend of Dragoon, The (USA) (Disc 1)".into()];
+        let names = Names::new(&names);
         assert!(best_match(&game("The Legend of Dragoon [NTSC-U] [CD1]"), &names).is_some());
         assert!(best_match(&game("Otro Juego (USA)"), &names).is_none());
     }

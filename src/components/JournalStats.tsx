@@ -1,12 +1,11 @@
-import { useMemo } from "react";
-import { fileUrl, fmtTime } from "../api";
+import { useCallback, useMemo } from "react";
+import { fmtTime, thumbUrl } from "../api";
 import { locale, t } from "../i18n";
 import { useApp } from "../state";
 import { gameColors } from "./Cover";
+import { YearMap } from "./YearMap";
 
-const DAY = 86400;
-
-/** Estadísticas personales del Diario: totales, más jugados, actividad de 30 días e historial de sesiones. */
+/** Estadísticas personales del Diario: totales, el año día por día, más jugados, tiempo por consola e historial. */
 export function JournalStats() {
   const app = useApp();
   const { games, snap } = app;
@@ -29,23 +28,22 @@ export function JournalStats() {
     [stats, byId],
   );
 
-  // Minutos jugados por día en los últimos 30 días (según el historial de sesiones).
-  const days = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const start = today.getTime() / 1000 - 29 * DAY;
-    const out = Array.from({ length: 30 }, (_, i) => ({ day: start + i * DAY, secs: 0 }));
-    for (const s of sessions) {
-      const k = Math.floor((s.start - start) / DAY);
-      if (k >= 0 && k < 30) out[k].secs += s.secs;
+  // Tiempo por consola: las 7 con más horas; las demás se juntan en una sola barra.
+  const bySystem = useMemo(() => {
+    const sum = new Map<string, number>();
+    for (const [id, s] of Object.entries(stats)) {
+      const g = byId.get(id);
+      if (g && s.play_secs) sum.set(g.system, (sum.get(g.system) ?? 0) + s.play_secs);
     }
-    return out;
-  }, [sessions]);
-  const maxDay = Math.max(1, ...days.map((d) => d.secs));
+    const all = [...sum].sort((a, b) => b[1] - a[1]).map(([id, secs]) => ({ id, name: app.sys(id)?.label ?? id, secs }));
+    const rest = all.slice(7).reduce((a, x) => a + x.secs, 0);
+    return rest ? [...all.slice(0, 7), { id: "", name: t("Otras"), secs: rest }] : all;
+  }, [stats, byId, snap.systems]);
+  const maxSys = Math.max(1, ...bySystem.map((x) => x.secs));
+  const titleOf = useCallback((id: string) => byId.get(id)?.title, [byId]);
   const recent = sessions.slice(-12).reverse().filter((s) => byId.has(s.id));
 
   if (!totals.played && !sessions.length) return null;
-  const fmtDate = (ts: number) => new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" });
   const fmtWhen = (ts: number) => new Date(ts * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
   return (
@@ -59,12 +57,16 @@ export function JournalStats() {
         <div className="pill kpi"><span className="muted small">{t("Completados")}</span><b>{totals.completed}</b></div>
       </div>
 
+      {sessions.length ? <YearMap sessions={sessions} title={titleOf} /> : (
+        <div className="pill card-s"><h3>{t("Tu año jugando")}</h3><p className="muted small">{t("Tu actividad aparecerá aquí a partir de tu próxima sesión de juego.")}</p></div>
+      )}
+
       <div className="jstats-grid">
         <div className="pill card-s">
           <h3>{t("Más jugados")}</h3>
           {top.map(([id, s], k) => {
             const g = byId.get(id)!;
-            const img = fileUrl(g.cover);
+            const img = thumbUrl(g.cover, 80);
             return (
               <button key={id} className="bare top-row" onClick={() => app.openGame(id)}>
                 <span className="top-rank">{k + 1}</span>
@@ -80,21 +82,18 @@ export function JournalStats() {
         </div>
 
         <div className="col jstats-side">
-          <div className="pill card-s">
-            <h3>{t("Actividad (30 días)")}</h3>
-            {sessions.length ? (
-              <>
-                <div className="activity" role="img" aria-label={t("Minutos jugados por día")}>
-                  {days.map((d) => (
-                    <span key={d.day} className={d.secs ? "on" : ""} style={{ height: `${Math.max(4, (d.secs / maxDay) * 100)}%` }} title={`${fmtDate(d.day)}: ${fmtTime(d.secs)}`} />
-                  ))}
+          {bySystem.length > 0 && (
+            <div className="pill card-s">
+              <h3>{t("Tiempo por consola")}</h3>
+              {bySystem.map((x) => (
+                <div key={x.id || "otras"} className="sys-row">
+                  <span className="sys-name">{x.name}</span>
+                  <span className="top-bar"><span style={{ width: `${(x.secs / maxSys) * 100}%` }} /></span>
+                  <b className="small">{fmtTime(x.secs)}</b>
                 </div>
-                <div className="row between muted small"><span>{fmtDate(days[0].day)}</span><span>{t("Hoy")}</span></div>
-              </>
-            ) : (
-              <p className="muted small">{t("Tu actividad aparecerá aquí a partir de tu próxima sesión de juego.")}</p>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
           {recent.length > 0 && (
             <div className="pill card-s">
               <h3>{t("Historial")}</h3>

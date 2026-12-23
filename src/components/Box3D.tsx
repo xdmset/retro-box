@@ -1,84 +1,176 @@
-import { useEffect, useRef, useState } from "react";
-import { api, fileUrl } from "../api";
-import { gameColors } from "./Cover";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, fileUrl, on } from "../api";
+import { useArt } from "../art";
+import { loadEngine, type BoxInput, type BoxStage, type StageState } from "../box3d";
+import { getLang, t } from "../i18n";
+import { useApp } from "../state";
+import type { ArtKind, Game } from "../types";
+import { BoxCss } from "./BoxCss";
+import { play } from "../sound";
+import { brandOf, gameColors } from "./Cover";
+import { IconBoxOpen, IconFlip } from "./Icons";
 
-/** Grosor de la caja según la consola, como fracción de su altura (estuche de DVD, de CD, caja de cartucho…). */
-const DEPTH: Record<string, number> = { ps2: 0.075, gc: 0.075, wii: 0.075, psp: 0.09, ds: 0.09, ps1: 0.085, md: 0.12, gba: 0.2, snes: 0.19, n64: 0.19, nes: 0.19, ps3: 0.07, n3ds: 0.09, wiiu: 0.075, dc: 0.085, saturn: 0.1, arcade: 0.02, xbox: 0.075, x360: 0.075 };
+/** Si el equipo no tiene WebGL 2 (o se cayó), toda la app usa la caja sencilla hecha con CSS. */
+let noWebgl = false;
 
-/** Caja del juego en 3D: frente, contraportada, lomo y cantos. Se gira arrastrando (o con ← →) y gira sola despacio. */
-export function Box3D({ id, title, fmt, front, back, height, inline }: { id: string; title: string; fmt: string; front: string | null; back: string | null; height: number; inline?: boolean }) {
-  // Lomo real de la caja (LaunchBox), si existe; si no, se dibuja uno con el título.
-  const [spine, setSpine] = useState<string | null>(null);
+const KINDS: readonly ArtKind[] = ["spine", "disc", "cart"];
+const ARCADE_KINDS: readonly ArtKind[] = ["marquee"];
+/** Neo Geo es arcade, pero también tuvo cartucho y estuche propios. */
+const NEOGEO_KINDS: readonly ArtKind[] = [...KINDS, ...ARCADE_KINDS];
+/** Capturas para la pantalla del mueble arcade. Se recuerdan: el visor abre con las mismas que la ficha. */
+const NO_SHOTS: string[] = [];
+const knownShots = new Map<string, string[]>();
+
+/** Todo lo que necesita el motor para armar la caja de un juego. */
+export function useBoxInput(game: Game): BoxInput {
+  const app = useApp();
+  const sys = app.sys(game.system);
+  const fmt = sys?.fmt ?? "ps2";
+  const arcade = fmt === "arcade";
+  const meta = app.snap.data.meta?.[game.id];
+  const art = useArt(game.id, meta, game.system === "neogeo" ? NEOGEO_KINDS : arcade ? ARCADE_KINDS : KINDS);
+  const [, setShots] = useState(NO_SHOTS);
   useEffect(() => {
+    if (!arcade || !meta?.shots?.length) return;
     let alive = true;
-    setSpine(null);
-    api.gameSpine(id).then((p) => { if (alive) setSpine(p); }).catch(() => {});
+    api.gameImages(game.id).then((list) => {
+      if (list.join() !== knownShots.get(game.id)?.join()) knownShots.set(game.id, list);
+      if (alive) setShots(knownShots.get(game.id)!);
+    }).catch(() => {});
     return () => { alive = false; };
-  }, [id]);
-  const [ratio, setRatio] = useState(0.7);
-  const [rot, setRot] = useState({ x: -8, y: -28 });
-  const drag = useRef<{ x: number; y: number; rx: number; ry: number } | null>(null);
-  const idle = useRef(0);
-  const c = gameColors(id);
+  }, [game.id, arcade, meta]);
+  const text = (getLang() === "es" && app.snap.data.meta_es?.[game.id]) || meta?.overview || undefined;
+  const list = knownShots.get(game.id) ?? NO_SHOTS;
+  const coin = t("INSERTA MONEDA");
+  const front = fileUrl(game.cover), back = fileUrl(game.back);
+  return useMemo(() => {
+    const c = gameColors(game.id);
+    return {
+      id: game.id, title: game.title, fmt, system: game.system, brand: { ...brandOf(fmt), fmt }, colors: { bg: c.bg, fg: c.fg },
+      discs: Math.max(1, game.discs.length), pal: game.region === "Europa" || game.region === "España", text, coin,
+      front, back, spine: fileUrl(art.spine), disc: fileUrl(art.disc), cart: fileUrl(art.cart), marquee: fileUrl(art.marquee),
+      shots: list.map((p) => fileUrl(p)!),
+    };
+  }, [game.id, game.title, game.system, game.region, game.discs.length, fmt, text, coin, front, back, art, list]);
+}
 
-  // Gira sola mientras nadie la toca.
-  useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = now - last;
-      last = now;
-      if (!drag.current && now - idle.current > 2500) setRot((r) => ({ ...r, y: r.y + dt * 0.012 }));
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        idle.current = performance.now();
-        setRot((r) => ({ ...r, y: r.y + (e.key === "ArrowLeft" ? -20 : 20) }));
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("keydown", key); };
+interface Props {
+  game: Game;
+  /** A pantalla completa: rueda para acercar y flechas para girar. */
+  viewer?: boolean;
+  height: number;
+  /** Cara que se está viendo (para saber a cuál va la imagen que se arrastra a la ventana). */
+  onFace?: (f: "front" | "back") => void;
+  /** Botones extra junto a "Abrir" y "Girar". */
+  children?: React.ReactNode;
+}
+
+/** Caja del juego en 3D, hecha a las medidas reales de cada consola. Se gira arrastrando y se abre con un clic. */
+export function Box3D({ game, viewer = false, height, onFace, children }: Props) {
+  const app = useApp();
+  const input = useBoxInput(game);
+  const dark = app.snap.data.settings.theme !== "light";
+  const host = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<BoxStage | null>(null);
+  const [failed, setFailed] = useState(noWebgl);
+  const [st, setSt] = useState<StageState | null>(null);
+  const fail = useCallback(() => { noWebgl = true; setFailed(true); setStage(null); }, []);
+  // Si se pierde la tarjeta de video, se espera un momento y se pide otro motor (si ya no se puede, `fail`).
+  const [tries, setTries] = useState(0);
+  const retry = useRef(0), waits = useRef(0);
+  const lost = useCallback(() => {
+    setStage(null); setSt(null);
+    retry.current = window.setTimeout(() => setTries((n) => n + 1), 900 * 2 ** waits.current++);
   }, []);
+  useEffect(() => { if (st?.ready) waits.current = 0; }, [st?.ready]);
+  useEffect(() => () => window.clearTimeout(retry.current), []);
+  // Con un juego abierto se suelta la GPU; al cerrarlo, la caja se vuelve a armar.
+  const paused = !!app.playing;
 
-  const h = height;
-  const w = Math.round(h * ratio);
-  const d = Math.max(10, Math.round(h * (DEPTH[fmt] ?? 0.08)));
-  const frontUrl = fileUrl(front);
-  const backUrl = fileUrl(back);
-  const edge = `linear-gradient(90deg, rgba(255,255,255,.12), rgba(0,0,0,.25)), ${c.bg}`;
+  useEffect(() => {
+    if (failed || paused) return;
+    const el = host.current;
+    if (!el) return;
+    let alive = true, drop = () => {};
+    loadEngine().then((m) => {
+      if (!alive) return;
+      let s: BoxStage;
+      try { s = m.getStage(); } catch (e) { if (!m.mayRecover()) throw e; lost(); return; }
+      s.attach(el, { viewer, onState: setSt, onFail: lost });
+      drop = () => { s.detach(el); m.idleStage(); };
+      setStage(s);
+    }).catch((e) => { console.warn("Caja 3D:", e); if (alive) fail(); });
+    return () => { alive = false; drop(); setStage(null); };
+  }, [viewer, failed, paused, fail, lost, tries]);
 
-  return (
-    <div
-      className={`box3d-stage${inline ? " inline" : ""}`}
-      onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, rx: rot.x, ry: rot.y }; }}
-      onPointerMove={(e) => {
-        const s = drag.current;
-        if (!s) return;
-        setRot({ x: Math.max(-35, Math.min(35, s.rx - (e.clientY - s.y) * 0.3)), y: s.ry + (e.clientX - s.x) * 0.45 });
-      }}
-      onPointerUp={() => { drag.current = null; idle.current = performance.now(); }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="box3d" style={{ width: w, height: h, transform: `rotateX(${rot.x}deg) rotateY(${rot.y}deg)` }}>
-        {/* Frente y atrás */}
-        <div className="box3d-face" style={{ width: w, height: h, transform: `translateZ(${d / 2}px)`, background: c.bg }}>
-          {frontUrl && <img src={frontUrl} alt="" draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalHeight) setRatio(i.naturalWidth / i.naturalHeight); }} />}
-        </div>
-        <div className="box3d-face" style={{ width: w, height: h, transform: `rotateY(180deg) translateZ(${d / 2}px)`, background: c.bg }}>
-          {backUrl ? <img src={backUrl} alt="" draggable={false} /> : <span className="box3d-noback">{title}</span>}
-        </div>
-        {/* Lomo (izquierda) con el título, y canto derecho */}
-        <div className="box3d-face box3d-spine" style={{ width: d, height: h, left: (w - d) / 2, transform: `rotateY(-90deg) translateZ(${w / 2}px)`, background: edge, color: c.ink }}>
-          {spine ? <img src={fileUrl(spine) ?? undefined} alt="" draggable={false} className="box3d-spine-img" /> : <span>{title}</span>}
-        </div>
-        <div className="box3d-face" style={{ width: d, height: h, left: (w - d) / 2, transform: `rotateY(90deg) translateZ(${w / 2}px)`, background: edge }} />
-        {/* Arriba y abajo */}
-        <div className="box3d-face" style={{ width: w, height: d, top: (h - d) / 2, transform: `rotateX(90deg) translateZ(${h / 2}px)`, background: edge }} />
-        <div className="box3d-face" style={{ width: w, height: d, top: (h - d) / 2, transform: `rotateX(-90deg) translateZ(${h / 2}px)`, background: edge }} />
+  useEffect(() => { if (host.current) stage?.setDark(host.current, viewer || dark); }, [stage, dark, viewer]);
+  useEffect(() => { if (host.current) stage?.show(host.current, input); }, [stage, input]);
+  useEffect(() => { if (st) onFace?.(st.face); }, [st?.face, onFace]);
+  // Broche al abrir y cerrar, roce al girar (no al cargar).
+  const before = useRef<StageState | null>(null);
+  useEffect(() => {
+    const b = before.current;
+    before.current = st;
+    if (!b?.ready || !st?.ready) return;
+    if (b.open !== st.open) play(st.open ? "open" : "close");
+    else if (b.face !== st.face) play("flip");
+  }, [st]);
+
+  // Control: palanca derecha gira, gatillos acercan, RS abre. Teclado: flechas (en el visor).
+  useEffect(() => {
+    if (!stage) return;
+    // Con el visor o la vitrina encima, la caja de la ficha no responde (es la misma, montada en otro lugar).
+    const here = () => stage.element === host.current;
+    // Tampoco con un cuadro de diálogo o la portada en grande abiertos.
+    const mine = () => here() && (viewer || !document.querySelector("[data-modal]"));
+    const un = [
+      // Soltar la palanca siempre cuenta: si no, la caja se quedaría girando sola al cambiar de ventana.
+      on<{ x: number; y: number; z: number }>("pad-stick", (s) => {
+        if (!s.x && !s.y && !s.z) stage.setStick(0, 0);
+        else if (mine() && document.hasFocus()) stage.setStick(s.x, -s.y, viewer ? s.z : 0);
+      }),
+      on<{ button: string }>("pad-raw", (e) => { if (e.button === "RS" && mine() && document.hasFocus()) stage.toggleOpen(); }),
+    ];
+    const rest = () => stage.setStick(0, 0);
+    const flip = () => { if (mine()) stage.flip(); }, open = () => { if (mine()) stage.toggleOpen(); };
+    const face = (e: Event) => { if (here()) stage.turnTo((e as CustomEvent<"front" | "back">).detail); };
+    const nudge = (e: Event) => { const [x, y] = (e as CustomEvent<[number, number]>).detail; stage.nudge(x, y); };
+    if (!viewer) window.addEventListener("rb-flip", flip);
+    else window.addEventListener("rb-nudge", nudge);
+    window.addEventListener("rb-open", open);
+    window.addEventListener("rb-face", face);
+    window.addEventListener("blur", rest);
+    return () => {
+      stage.setStick(0, 0);
+      un.forEach((p) => p.then((f) => f()));
+      window.removeEventListener("rb-flip", flip);
+      window.removeEventListener("rb-nudge", nudge);
+      window.removeEventListener("rb-open", open);
+      window.removeEventListener("rb-face", face);
+      window.removeEventListener("blur", rest);
+    };
+  }, [stage, viewer]);
+
+  if (failed) {
+    return (
+      <div className="box3d-wrap">
+        <BoxCss title={game.title} id={game.id} fmt={input.fmt} front={game.cover} back={game.back} spine={input.spine} height={viewer ? height : Math.round(height * 0.86)} inline={!viewer} onFace={onFace} />
+        {children && <div className="row box-actions">{children}</div>}
       </div>
-      <div className="box3d-shadow" style={{ width: w * 1.1 }} />
+    );
+  }
+  return (
+    <div className={`box3d-wrap${viewer ? " viewer3d" : ""}`} onClick={(e) => e.stopPropagation()}>
+      <div ref={host} data-face={st?.face} className={`box3d-host${st?.ready ? " ready" : ""}`} style={{ height }} role="img" aria-label={t("Caja de {title} en 3D", { title: game.title })} />
+      <div className="row box-actions">
+        {st?.canOpen !== false && (
+          <button className="btn" disabled={!st?.ready} onClick={() => stage?.toggleOpen()}>
+            <IconBoxOpen size={18} />{st?.arcade ? (st.open ? t("Alejarse") : t("Ver la pantalla")) : st?.open ? t("Cerrar la caja") : t("Abrir la caja")}
+          </button>
+        )}
+        <button className="btn" disabled={!st?.ready} aria-label={t("Girar")} title={t("Girar")} onClick={() => stage?.flip()}><IconFlip size={18} /><span className="lbl">{t("Girar")}</span></button>
+        {children}
+      </div>
     </div>
   );
 }

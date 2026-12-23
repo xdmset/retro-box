@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, fileUrl } from "../api";
 import { useApp } from "../state";
 import { t } from "../i18n";
+import { forgetFilters } from "./Library";
 
 // Ilustraciones propias por tipo de consola (sin logotipos ni diseños de marca).
 type ArtKind = "cart" | "disc" | "hand" | "dual" | "wide" | "cabinet";
@@ -70,7 +71,7 @@ export function Consoles() {
           const n = counts.get(s.id) ?? 0;
           const emu = app.emulators.find((e) => e.key === s.emulator);
           return (
-            <button key={s.id} className="card console" disabled={!n} onClick={() => { app.setSysFilter(s.id); app.go("library"); app.toast(t("Mostrando juegos de {console}", { console: s.label })); }}>
+            <button key={s.id} className="card console" disabled={!n} onClick={() => { forgetFilters(); app.setSysFilter(s.id); app.go("library"); app.toast(t("Mostrando juegos de {console}", { console: s.label })); }}>
               <div className="console-art" style={{ color: COLOR[s.id], background: `radial-gradient(circle at 50% 60%, ${COLOR[s.id]}2E, transparent 70%), var(--s2)` }}>
                 {images[s.id] ? <img src={fileUrl(images[s.id]) ?? undefined} alt="" loading="lazy" /> : <Art kind={KIND[s.id] ?? "disc"} />}
               </div>

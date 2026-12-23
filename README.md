@@ -1,56 +1,70 @@
 # Retro Box
 
-Launcher retro multiconsola para **Windows y Linux**, sin internet. Organiza tus ROMs con cajas que respetan el formato
-de cada consola, cuenta tu tiempo de juego y abre cada juego con un emulador de código abierto.
+Launcher retro multiconsola para **Windows y Linux** que funciona **sin internet**. Reconoce tus juegos, los muestra en
+cajas 3D como las de verdad, cuenta tu tiempo de juego y abre cada uno con un emulador de código abierto.
 
-Hecho con **Tauri 2** (Rust) + **React 19** + **Vite**.
+**[Descargar la última versión](https://github.com/xdmset/retro-box/releases/latest)** · se actualiza sola en Windows y con AppImage.
+
+Hecho con **Tauri 2** (Rust), **React 19** y **three.js**. Interfaz en español e inglés.
 
 ## Qué hace
 
-- **Biblioteca**: escanea tus carpetas y reconoce la consola por la extensión, por el nombre de la carpeta
-  (`PS2`, `SNES`, `GameCube`…) o leyendo la cabecera del disco (ISO de GameCube/Wii/PS1/PS2/PSP, RVZ, BIN).
-  Tiene búsqueda, orden (A–Z, recientes, más jugado, nuevos), filtro por consola y favoritos.
-- **Cajas por formato**: PS2/PSP/GameCube/Wii con franja superior, PS1/Mega Drive/GBA/DS con lomo, SNES con franja inferior,
-  N64 con marco y NES como cartucho. Si hay portada real se muestra dentro del marco.
-- **Portadas**: tus escaneos (mismo nombre que la ROM, `-back` o `-full` para la contraportada) o descarga automática del
-  frente desde libretro-thumbnails, una sola vez. Después todo funciona sin conexión.
-- **Jugar**: abre el emulador en pantalla completa, muestra "En juego" y al cerrarse guarda el tiempo jugado.
-- **Diario**: juegos recientes con su tiempo y tus capturas de pantalla.
-- **Control**: navega toda la interfaz con un control (XInput/DirectInput en Windows, evdev en Linux) o con el teclado.
-- **Perfil** con foto, **tema claro/oscuro**, líneas de TV opcionales y sonidos de interfaz.
+- **Biblioteca de 25 consolas**: escanea tus carpetas y reconoce la consola por la extensión, por el nombre de la carpeta
+  (`PS2`, `SNES`, `GameCube`…) o leyendo el propio disco. Junta los juegos de varios discos y descomprime los .zip y .7z.
+- **Cajas 3D**: cada consola con las medidas, el plástico o el cartón de la real, y con el lomo y la contraportada del juego.
+  Se giran, se abren y se les saca el disco o el cartucho. Los de arcade son un mueble con su marquesina.
+- **Tres vistas**: retícula, lista y un **estante** con los lomos reales a escala. Con miles de juegos sigue fluida.
+- **Portadas y datos**: portadas de libretro-thumbnails y descripción, clasificación ESRB, fecha, capturas y arte de
+  LaunchBox Games DB. Se bajan una vez y quedan en tu PC; también puedes usar tus escaneos o escribir los datos a mano.
+- **Diario**: tiempo jugado, tu año día por día, rachas, más jugados y tus capturas de pantalla.
+- **Para elegir y presumir**: "Sorpréndeme" escoge un juego al azar y la vitrina los hace desfilar cuando no usas la PC.
+- **Con control o teclado**: toda la interfaz se maneja sin mouse, y tu control se configura solo en los emuladores que lo permiten.
+- **En línea**: partidas con código en PS1 y guías paso a paso para las demás consolas.
 
 ## Controles
 
 | Control | Teclado | Acción |
 |---|---|---|
-| Cruceta / stick | Flechas | Moverse |
+| Cruceta / stick izquierdo | Flechas | Moverse |
 | A | Enter | Abrir / aceptar |
 | B | Esc | Atrás |
-| X | — | Favorito |
-| Y | — | Buscar (girar caja en un juego) |
-| LB / RB | — | Biblioteca ↔ Diario |
+| X | F | Favorito |
+| Y | G o / | Buscar; en un juego, girar la caja |
+| LB / RB | Q / E | Biblioteca ↔ Diario; en un juego, el anterior o el siguiente |
+| LT / RT | — | Saltar de letra en la Biblioteca; acercar la caja a pantalla completa |
+| Stick derecho | Flechas (caja a pantalla completa) | Girar la caja 3D |
+| Presionar el stick derecho | O | Abrir y cerrar la caja |
 | Start | — | Jugar el juego seleccionado |
 | Select | — | Tema claro/oscuro |
 | — | F11 | Pantalla completa |
 
 ## Emuladores
 
-Todos son de código abierto y se pueden incluir en el instalador. Pon sus versiones portables en `emulators/`
-(ver `emulators/README.md`). Si no están ahí, Retro Box los busca en el PATH, en "Archivos de programa" o en Flatpak.
-En **Ajustes → Emuladores** puedes cambiar la ruta y los argumentos de cada uno.
+Todos son de código abierto. La mayoría viene en el instalador; los demás se agregan con un botón desde
+**Ajustes → Emuladores**, donde también puedes cambiar la ruta y los argumentos de cada uno. Si ya los tienes instalados,
+Retro Box los busca en el PATH, en "Archivos de programa" o en Flatpak.
 
-| Consola | Emulador | Comando por defecto |
+| Consolas | Emulador | Cómo se consigue |
 |---|---|---|
-| NES, SNES, Game Boy | Mesen 2 | `{rom} --fullscreen` |
-| Game Boy Advance | mGBA | `-f {rom}` |
-| Mega Drive, N64 | ares | `--fullscreen --system "<consola>" {rom}` |
-| PlayStation | RetroArch + Beetle PSX | `-f -L <núcleo> {rom}` |
-| PlayStation 2 | PCSX2 | `-fullscreen -batch -- {rom}` |
-| GameCube, Wii | Dolphin | `-b -C Dolphin.Display.Fullscreen=True -e {rom}` |
-| PSP | PPSSPP | `--fullscreen {rom}` |
-| Nintendo DS | melonDS | `-f {rom}` |
+| NES, SNES, Game Boy, Game Boy Color | Mesen 2 | Incluido |
+| Game Boy Advance | mGBA | Incluido |
+| Nintendo DS | melonDS | Incluido |
+| PlayStation | RetroArch + Beetle PSX | Incluido |
+| PlayStation 2 | PCSX2 | Incluido |
+| PSP | PPSSPP | Incluido |
+| Saturn | RetroArch + Beetle Saturn | Incluido |
+| Dreamcast, Naomi | RetroArch + Flycast | Incluido |
+| Xbox | xemu | Incluido |
+| Xbox 360 | Xenia Canary | Incluido |
+| Mega Drive, N64 | ares | Incluido en Windows; en Linux, con Flatpak |
+| GameCube, Wii | Dolphin | Incluido en Windows; en Linux, con Flatpak |
+| Neo Geo, CPS-1, CPS-2, CPS-3 | RetroArch + MAME | Se descarga desde Ajustes |
+| PlayStation 3 | RPCS3 | Se descarga desde Ajustes |
+| Nintendo 3DS | Azahar | Se descarga desde Ajustes |
+| Wii U | Cemu | Se descarga desde Ajustes |
 
-Si una versión de un emulador cambia sus opciones de línea de comandos, ajústalas en Ajustes sin recompilar.
+PS1, PS2, Saturn, Xbox, Neo Geo y Naomi necesitan la BIOS de tu propia consola, y PS3 su firmware oficial. No se incluyen:
+se agregan en **Ajustes → BIOS**, que trae una guía.
 
 ## Desarrollo
 
@@ -74,14 +88,13 @@ npm run app:build    # genera los instaladores
 
 Los instaladores quedan en `src-tauri/target/release/bundle/`:
 
-- Windows: `nsis/Retro Box_0.1.0_x64-setup.exe` y `msi/Retro Box_0.1.0_x64_en-US.msi`
+- Windows: `nsis/Retro Box_<versión>_x64-setup.exe` y `msi/Retro Box_<versión>_x64_en-US.msi`
 - Linux: `deb/…amd64.deb`, `rpm/…x86_64.rpm` y `appimage/…amd64.AppImage`
 
-Cada sistema compila su propio instalador. Para obtener los dos sin tener ambas PCs, sube el proyecto a GitHub y ejecuta
-el flujo **Compilar Retro Box** (pestaña Actions) o sube una etiqueta `v0.1.0`: compila en Windows y Linux y deja los instaladores
-como borrador de release.
+Cada sistema compila su propio instalador. El flujo **Compilar Retro Box** (pestaña Actions) hace los dos: al subir una
+etiqueta como `v0.2.0` compila en Windows y en Linux y, si todo sale bien, publica la versión.
 
-Pruebas del backend: `cd src-tauri && cargo test`.
+Pruebas del backend: `cd src-tauri && cargo test`. Para ver y probar la interfaz en el navegador, sin compilar: `npm run simulador`.
 
 ## Dónde se guardan tus datos
 
@@ -95,11 +108,14 @@ Pruebas del backend: `cd src-tauri && cargo test`.
 ```
 src/                  Interfaz (React)
   screens/            Biblioteca, Diario, Juego, Ajustes, Perfil, Jugadores, Consolas
-  components/Cover    Caja con el formato de cada consola
+  components/         Portadas, estante, vitrina, teclado en pantalla…
+  box3d/              Cajas 3D: medidas reales, geometría, discos y cartuchos
   nav.ts              Navegación con control/teclado
 src-tauri/src/
   systems.rs          Consolas y detección (extensión, carpeta, cabecera del disco)
   library.rs          Escaneo y portadas locales
+  metadata.rs         Descripción, fecha, ESRB e imágenes de LaunchBox
+  thumbs.rs           Miniaturas
   emulators.rs        Emuladores, búsqueda del ejecutable y armado del comando
   gamepad.rs          Lectura de controles (gilrs)
   store.rs            Datos guardados

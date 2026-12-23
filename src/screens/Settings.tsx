@@ -53,7 +53,8 @@ export function SettingsScreen() {
   };
 
   useEffect(() => {
-    const p = on<{ done: number; total: number; found: number }>("covers-progress", setCovers);
+    // `null` = terminó.
+    const p = on<{ done: number; total: number; found: number } | null>("covers-progress", setCovers);
     const q = on<{ key: string; done: number; total: number }>("emu-progress", (x) => setEmuDl((cur) => (cur ? x : cur)));
     return () => { p.then((f) => f()); q.then((f) => f()); };
   }, []);
@@ -68,6 +69,8 @@ export function SettingsScreen() {
 
   // Frentes de libretro-thumbnails y contraportadas de LaunchBox (que baja sus metadatos si hace falta).
   const [stage, setStage] = useState<"front" | "back" | null>(null);
+  // Entre una etapa y otra no hay avance que mostrar, pero sigue ocupado.
+  const busy = covers ?? (stage ? { done: 0, total: 0, found: 0 } : null);
   const downloadCovers = async () => {
     setCovers({ done: 0, total: 0, found: 0 });
     let front = { found: 0, total: 0 };
@@ -112,10 +115,18 @@ export function SettingsScreen() {
           </div>
         </div>
         <div className="row between setting-row">
-          <span className="col">{t("Caja del juego")}<small className="muted">{t("En 2D se gira con un botón; en 3D gira sola y la puedes arrastrar.")}</small></span>
+          <span className="col">{t("Caja del juego")}<small className="muted">{t("En 3D tiene las medidas de la caja real: gírala arrastrando y ábrela para sacar el disco o el cartucho.")}</small></span>
           <div className="pill seg" role="radiogroup" aria-label={t("Caja del juego")}>
             <button role="radio" aria-checked={s.box_view !== "3d"} className={`chip${s.box_view !== "3d" ? " on" : ""}`} onClick={() => save({ box_view: "2d" })}>2D</button>
             <button role="radio" aria-checked={s.box_view === "3d"} className={`chip${s.box_view === "3d" ? " on" : ""}`} onClick={() => save({ box_view: "3d" })}>3D</button>
+          </div>
+        </div>
+        <div className="row between setting-row">
+          <span className="col">{t("Vitrina")}<small className="muted">{t("Al dejar de usar Retro Box, tus juegos desfilan en 3D.")} <button className="link" onClick={() => window.dispatchEvent(new CustomEvent("rb-showcase"))}>{t("Verla ahora")}</button></small></span>
+          <div className="pill seg" role="radiogroup" aria-label={t("Minutos para que empiece la vitrina")}>
+            {[0, 3, 5, 15].map((m) => (
+              <button key={m} role="radio" aria-checked={(s.showcase ?? 5) === m} className={`chip${(s.showcase ?? 5) === m ? " on" : ""}`} onClick={() => save({ showcase: m })}>{m ? t("{n} min", { n: m }) : t("Nunca")}</button>
+            ))}
           </div>
         </div>
         <div className="row between"><span>{t("Líneas de TV en el fondo")}</span><Switch label={t("Líneas de TV")} on={s.scanlines} onChange={(v) => save({ scanlines: v })} /></div>
@@ -230,12 +241,12 @@ export function SettingsScreen() {
           {s.own_covers_dir && <button className="btn small" aria-label={t("Quitar carpeta")} onClick={() => save({ own_covers_dir: null })}><IconX size={14} /></button>}
         </div>
         <div className="row">
-          <button className="btn pri" disabled={!!covers} onClick={downloadCovers}>
-            {covers
-              ? (stage === "back" ? t("Contraportadas… {done}/{total}", { done: covers.done, total: covers.total || "?" }) : t("Portadas… {done}/{total}", { done: covers.done, total: covers.total || "?" }))
+          <button className="btn pri" disabled={!!busy} onClick={downloadCovers}>
+            {busy
+              ? (stage === "back" ? t("Contraportadas… {done}/{total}", { done: busy.done, total: busy.total || "?" }) : t("Portadas… {done}/{total}", { done: busy.done, total: busy.total || "?" }))
               : t("Descargar portadas y contraportadas faltantes")}
           </button>
-          <div className="bar-track grow"><div className="bar-fill" style={{ width: covers?.total ? `${(covers.done / covers.total) * 100}%` : 0 }} /></div>
+          <div className="bar-track grow"><div className="bar-fill" style={{ width: busy?.total ? `${(busy.done / busy.total) * 100}%` : 0 }} /></div>
         </div>
         <p className="muted small">{t("Después de agregar escaneos propios, vuelve a escanear la biblioteca.")}</p>
       </section>

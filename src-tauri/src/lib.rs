@@ -12,6 +12,7 @@ mod metadata;
 mod standalone;
 mod store;
 mod systems;
+mod thumbs;
 mod translator;
 
 use emulators::{EmuConfig, EMULATORS};
@@ -70,6 +71,8 @@ struct Snapshot {
     platform: &'static str,
     console_images: std::collections::HashMap<String, String>,
     bios: bios::Status,
+    /// Base de metadatos: "no", "vieja" (sin discos, cartuchos ni logotipos) o "lista".
+    meta_base: &'static str,
 }
 
 fn emu_infos(settings: &Settings, dirs: &[PathBuf]) -> Vec<EmuInfo> {
@@ -106,7 +109,8 @@ fn allow_dirs(app: &AppHandle, s: &Settings, dir: &Path) {
     }
 }
 
-#[tauri::command]
+/// `async`: corre fuera del hilo de la ventana, porque busca los emuladores en el disco.
+#[tauri::command(async)]
 fn get_state(state: State<AppState>) -> Snapshot {
     let data = state.data.lock().unwrap().clone();
     let emulators = emu_infos(&data.settings, &state.emu_dirs);
@@ -117,13 +121,24 @@ fn get_state(state: State<AppState>) -> Snapshot {
         data_dir: state.dir.display().to_string(),
         console_images: covers::console_images(&state.dir),
         bios: bios::status(&state.dir),
+        meta_base: metadata::base_state(&state.dir),
         platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" },
     }
 }
 
-/// Pone los metadatos encontrados sin tocar los que el usuario escribió a mano.
+/// Pone los metadatos encontrados sin tocar los que el usuario escribió a mano (esos solo toman las imágenes).
 fn merge_meta(d: &mut Data, found: std::collections::HashMap<String, metadata::GameMeta>) {
-    let manual: Vec<(String, metadata::GameMeta)> = d.meta_manual.iter().filter_map(|id| d.meta.get(id).map(|m| (id.clone(), m.clone()))).collect();
+    let manual: Vec<(String, metadata::GameMeta)> = d
+        .meta_manual
+        .iter()
+        .filter_map(|id| {
+            let mut m = d.meta.get(id)?.clone();
+            if let Some(f) = found.get(id) {
+                m.take_images(f);
+            }
+            Some((id.clone(), m))
+        })
+        .collect();
     d.meta = found.into_iter().collect();
     d.meta.extend(manual);
 }
@@ -182,13 +197,16 @@ async fn scan_library(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<
     Ok(games)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<Vec<EmuInfo>, String> {
-    let mut d = state.data.lock().unwrap();
-    d.settings = settings;
-    allow_dirs(&app, &d.settings, &state.dir);
-    state.save(&d)?;
-    Ok(emu_infos(&d.settings, &state.emu_dirs))
+    {
+        let mut d = state.data.lock().unwrap();
+        d.settings = settings.clone();
+        allow_dirs(&app, &d.settings, &state.dir);
+        state.save(&d)?;
+    }
+    // Fuera del candado: buscar los emuladores no detiene a los demás comandos.
+    Ok(emu_infos(&settings, &state.emu_dirs))
 }
 
 #[tauri::command]
@@ -294,9 +312,18 @@ fn netplay_code() -> String {
 }
 
 fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::Online) -> Result<String, String> {
-    if state.playing.load(Ordering::Relaxed) {
+    // Se aparta el lugar de una vez: dos peticiones casi juntas (doble clic) no deben abrir dos emuladores.
+    if state.playing.swap(true, Ordering::SeqCst) {
         return Err("Ya hay un juego abierto.".into());
     }
+    let started = spawn_game(app, state, id, online);
+    if started.is_err() {
+        state.playing.store(false, Ordering::SeqCst);
+    }
+    started
+}
+
+fn spawn_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::Online) -> Result<String, String> {
     let (program, args, cwd, emu_name) = {
         let d = state.data.lock().unwrap();
         let game = d.library.iter().find(|g| g.id == id).ok_or("No se encontró el juego. Vuelve a escanear la biblioteca.")?;
@@ -402,7 +429,6 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
     }
     let mut child = cmd.spawn().map_err(|e| format!("No se pudo abrir {emu_name}: {e}"))?;
 
-    state.playing.store(true, Ordering::Relaxed);
     let _ = app.emit("game-started", &id);
     let playing = state.playing.clone();
     let app2 = app.clone();
@@ -435,7 +461,7 @@ fn start_game(app: &AppHandle, state: &AppState, id: String, online: &netplay::O
             }
             let _ = st.save(&d);
         }
-        playing.store(false, Ordering::Relaxed);
+        playing.store(false, Ordering::SeqCst);
         let _ = app2.emit("game-ended", GameEnded { id, secs, error });
         if let Some(w) = app2.get_webview_window("main") {
             let _ = w.unminimize();
@@ -470,6 +496,7 @@ async fn download_covers(app: AppHandle, state: State<'_, AppState>) -> Result<C
     if !enabled {
         return Err("La descarga de portadas está desactivada en Ajustes.".into());
     }
+    let _end = EndOf(app.clone(), "covers-progress");
     let app2 = app.clone();
     let r = covers::download_missing(&state.dir, &games, move |done, total, found| {
         let _ = app2.emit("covers-progress", CoverProgress { done, total, found });
@@ -523,12 +550,43 @@ fn set_game_meta(state: State<AppState>, id: String, meta: Option<metadata::Game
     state.save(&d)
 }
 
-/// Lomo de la caja (ruta local; se descarga de LaunchBox la primera vez).
+/// Imágenes sueltas del juego (lomo, disco, cartucho, logotipo, marquesina, fondo) como rutas locales.
+/// Las que faltan se descargan de LaunchBox la primera vez; las que no existan no vienen en la respuesta.
 #[tauri::command]
-async fn game_spine(state: State<'_, AppState>, id: String) -> Result<Option<String>, String> {
-    let file = state.data.lock().unwrap().meta.get(&id).and_then(metadata::spine_file);
-    let Some(f) = file else { return Ok(None) };
-    Ok(metadata::local_images(&state.dir, &[f]).await.into_iter().next())
+async fn game_art(state: State<'_, AppState>, id: String, kinds: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    let files: Vec<(String, String, u32)> = {
+        let d = state.data.lock().unwrap();
+        let Some(m) = d.meta.get(&id) else { return Ok(Default::default()) };
+        metadata::ART_KINDS.iter().filter(|(k, _)| kinds.iter().any(|w| w == k)).filter_map(|(k, max)| Some((k.to_string(), m.art(k)?, *max))).collect()
+    };
+    let tasks: Vec<_> = files
+        .into_iter()
+        .map(|(kind, file, max)| {
+            let dir = state.dir.clone();
+            (kind, tauri::async_runtime::spawn(async move { metadata::local_image(&dir, &file, max).await }))
+        })
+        .collect();
+    let mut out = std::collections::HashMap::new();
+    for (kind, t) in tasks {
+        if let Ok(Some(p)) = t.await {
+            out.insert(kind, p.display().to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// Lomos que ya están descargados, de todos los juegos (para armar el estante sin esperar).
+#[tauri::command(async)]
+fn local_spines(state: State<AppState>) -> std::collections::HashMap<String, String> {
+    let files: Vec<(String, String)> = state.data.lock().unwrap().meta.iter().filter_map(|(id, m)| Some((id.clone(), m.art("spine")?))).collect();
+    let dir = metadata::images_dir(&state.dir);
+    files.into_iter().map(|(id, f)| (id, dir.join(f))).filter(|(_, p)| p.is_file()).map(|(id, p)| (id, p.display().to_string())).collect()
+}
+
+/// Abre un enlace en el navegador. En Windows no se usa `cmd /C start`, que corta los enlaces con "&".
+fn open_in_browser(url: &str) -> Result<(), String> {
+    let r = if cfg!(windows) { Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn() } else { Command::new("xdg-open").arg(url).spawn() };
+    r.map(|_| ()).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
 }
 
 /// Abre en el navegador la página de descargas que el usuario guardó en Ajustes.
@@ -538,8 +596,7 @@ fn open_downloads(state: State<AppState>) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("Primero escribe el enlace de tu página de descargas en Ajustes.".into());
     }
-    let r = if cfg!(windows) { Command::new("cmd").args(["/C", "start", "", &url]).spawn() } else { Command::new("xdg-open").arg(&url).spawn() };
-    r.map(|_| ()).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+    open_in_browser(&url)
 }
 
 /// Imágenes del juego (capturas, título, fondo) como rutas locales; descarga las que falten.
@@ -560,8 +617,9 @@ async fn ensure_meta(app: &AppHandle, state: &AppState, ids: &[String]) -> Resul
         return Ok(());
     }
     if !metadata::has_index(&state.dir) {
+        let _end = EndOf(app.clone(), "meta-progress");
         let app2 = app.clone();
-        metadata::download(&state.dir, move |stage, done, total| {
+        metadata::update(&state.dir, false, move |stage, done, total| {
             let _ = app2.emit("meta-progress", MetaProgress { stage: stage.into(), done, total });
         })
         .await?;
@@ -576,19 +634,29 @@ async fn ensure_meta(app: &AppHandle, state: &AppState, ids: &[String]) -> Resul
 
 /// Descarga la contraportada de LaunchBox de un juego (bajando los metadatos antes si hacen falta).
 async fn fetch_back(state: &AppState, id: &str) -> Result<Game, String> {
-    let file = state.data.lock().unwrap().meta.get(id).and_then(metadata::back_file).ok_or("No hay contraportada en LaunchBox para este juego.")?;
+    let bytes = back_bytes(state, id).await?;
+    let mut d = state.data.lock().unwrap();
+    let updated = put_back(&mut d, &state.dir, id, &bytes)?;
+    state.save(&d)?;
+    Ok(updated)
+}
+
+/// Baja la contraportada (o la toma de la carpeta de imágenes si ya se había bajado).
+async fn back_bytes(state: &AppState, id: &str) -> Result<Vec<u8>, String> {
+    let file = state.data.lock().unwrap().meta.get(id).and_then(|m| m.art("back")).ok_or("No hay contraportada en LaunchBox para este juego.")?;
     let local = metadata::local_images(&state.dir, &[file]).await;
     let path = local.first().ok_or("No se pudo descargar la contraportada. Revisa tu conexión.")?;
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let mut d = state.data.lock().unwrap();
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
+/// Pone una contraportada ya descargada en el juego (sin guardar los datos).
+fn put_back(d: &mut Data, dir: &Path, id: &str, bytes: &[u8]) -> Result<Game, String> {
     let own = d.settings.own_covers_dir.clone();
     let use_own = d.settings.covers.own;
     let game = d.library.iter_mut().find(|x| x.id == id).ok_or("No se encontró el juego.")?;
-    library::set_manual_bytes(game, &state.dir, "back", &bytes)?;
-    library::attach_covers(game, &state.dir, own.as_deref(), use_own);
-    let updated = game.clone();
-    state.save(&d)?;
-    Ok(updated)
+    library::set_manual_bytes(game, dir, "back", bytes)?;
+    library::attach_covers(game, dir, own.as_deref(), use_own);
+    Ok(game.clone())
 }
 
 /// Descarga la contraportada de LaunchBox y la usa como contraportada del juego.
@@ -598,25 +666,38 @@ async fn download_back(app: AppHandle, state: State<'_, AppState>, id: String) -
     fetch_back(&state, &id).await
 }
 
-/// Contraportadas que falten (de LaunchBox). `back-progress` informa el avance.
+/// Contraportadas que falten (de LaunchBox). `covers-progress` informa el avance.
 #[tauri::command]
 async fn download_missing_backs(app: AppHandle, state: State<'_, AppState>) -> Result<CoverSummary, String> {
     let ids: Vec<String> = state.data.lock().unwrap().library.iter().filter(|g| g.back.is_none()).map(|g| g.id.clone()).collect();
     if ids.is_empty() {
         return Ok(CoverSummary { done: 0, total: 0, found: 0, errors: vec![] });
     }
+    let _end = EndOf(app.clone(), "covers-progress");
     ensure_meta(&app, &state, &ids).await?;
     let with_back: Vec<String> = {
         let d = state.data.lock().unwrap();
-        ids.iter().filter(|id| d.meta.get(*id).and_then(metadata::back_file).is_some()).cloned().collect()
+        ids.iter().filter(|id| d.meta.get(*id).and_then(|m| m.art("back")).is_some()).cloned().collect()
     };
     let total = ids.len();
-    let mut found = 0;
-    for (k, id) in with_back.iter().enumerate() {
-        if fetch_back(&state, id).await.is_ok() {
-            found += 1;
+    let (mut found, mut done) = (0, 0);
+    // De cinco en cinco, y los datos se guardan una vez por grupo.
+    for group in with_back.chunks(5) {
+        let files: Vec<String> = {
+            let d = state.data.lock().unwrap();
+            group.iter().filter_map(|id| d.meta.get(id).and_then(|m| m.art("back"))).collect()
+        };
+        metadata::local_images(&state.dir, &files).await;
+        for id in group {
+            if let Ok(bytes) = back_bytes(&state, id).await {
+                if put_back(&mut state.data.lock().unwrap(), &state.dir, id, &bytes).is_ok() {
+                    found += 1;
+                }
+            }
+            done += 1;
+            let _ = app.emit("covers-progress", CoverProgress { done, total: with_back.len(), found });
         }
-        let _ = app.emit("covers-progress", CoverProgress { done: k + 1, total: with_back.len(), found });
+        state.save(&state.data.lock().unwrap())?;
     }
     Ok(CoverSummary { done: total, total, found, errors: vec![] })
 }
@@ -788,6 +869,15 @@ async fn set_cover_from_libretro(state: State<'_, AppState>, id: String, name: S
     Ok(updated)
 }
 
+/// Al soltarse (el comando terminó, bien o mal) manda `null` en su evento de avance: así la interfaz lo quita
+/// aunque la descarga la haya empezado otra parte de la app.
+struct EndOf(AppHandle, &'static str);
+impl Drop for EndOf {
+    fn drop(&mut self) {
+        let _ = self.0.emit(self.1, ());
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct MetaProgress {
     stage: String,
@@ -799,18 +889,26 @@ struct MetaProgress {
 struct MetaSummary {
     found: usize,
     total: usize,
+    /// Por qué no se pudo renovar la base, si se usó la que ya se tenía.
+    warning: Option<String>,
 }
 
 /// Descarga la base de LaunchBox (si no está o tiene más de 30 días) y asigna descripción, ESRB, fecha… a cada juego.
 #[tauri::command]
 async fn download_metadata(app: AppHandle, state: State<'_, AppState>, force: Option<bool>) -> Result<MetaSummary, String> {
-    if force.unwrap_or(false) || metadata::needs_download(&state.dir) {
-        let app2 = app.clone();
-        metadata::download(&state.dir, move |stage, done, total| {
-            let _ = app2.emit("meta-progress", MetaProgress { stage: stage.into(), done, total });
-        })
-        .await?;
-    }
+    let _end = EndOf(app.clone(), "meta-progress");
+    let app2 = app.clone();
+    let force = force.unwrap_or(false);
+    let updated = metadata::update(&state.dir, force, move |stage, done, total| {
+        let _ = app2.emit("meta-progress", MetaProgress { stage: stage.into(), done, total });
+    })
+    .await;
+    // Sin internet se sigue con la base que ya se tenía, aunque esté vieja.
+    let warning = match updated {
+        Ok(()) => None,
+        Err(e) if !force && metadata::has_index(&state.dir) => Some(e),
+        Err(e) => return Err(e),
+    };
     let _ = app.emit("meta-progress", MetaProgress { stage: "asignando".into(), done: 0, total: 0 });
     let games = state.data.lock().unwrap().library.clone();
     let dir = state.dir.clone();
@@ -822,7 +920,7 @@ async fn download_metadata(app: AppHandle, state: State<'_, AppState>, force: Op
     let n = found.len();
     merge_meta(&mut d, found);
     state.save(&d)?;
-    Ok(MetaSummary { found: n, total })
+    Ok(MetaSummary { found: n, total, warning })
 }
 
 /// Instala un emulador con Flatpak (Linux), desde Flathub y solo para el usuario actual.
@@ -845,6 +943,7 @@ async fn install_flatpak(state: State<'_, AppState>, key: String) -> Result<Vec<
     })
     .await
     .map_err(|e| e.to_string())??;
+    emulators::forget_flatpak();
     let d = state.data.lock().unwrap();
     Ok(emu_infos(&d.settings, &state.emu_dirs))
 }
@@ -999,12 +1098,7 @@ fn open_url(url: String) -> Result<(), String> {
     if !ALLOWED.iter().any(|a| url.starts_with(a)) {
         return Err("Enlace no permitido.".into());
     }
-    let r = if cfg!(windows) {
-        Command::new("cmd").args(["/C", "start", "", &url]).spawn()
-    } else {
-        Command::new("xdg-open").arg(&url).spawn()
-    };
-    r.map(|_| ()).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+    open_in_browser(&url)
 }
 
 /// Controles conectados ahora (la interfaz lo pide al arrancar; luego escucha el evento "pads").
@@ -1029,11 +1123,25 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let _slot = thumbs::slots().acquire().await;
+                let done = tauri::async_runtime::spawn_blocking(move || match app.try_state::<AppState>().map(|s| s.dir.clone()) {
+                    Some(dir) => thumbs::respond(&app, &dir, &req),
+                    None => thumbs::status(tauri::http::StatusCode::SERVICE_UNAVAILABLE),
+                });
+                responder.respond(done.await.unwrap_or_else(|_| thumbs::status(tauri::http::StatusCode::INTERNAL_SERVER_ERROR)));
+            });
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("retrobox-datos"));
             std::fs::create_dir_all(&dir).ok();
             let data = Data::load(&dir);
+            // Cambia archivos de nombre, así que va antes de que la interfaz pida las rutas (solo trabaja una vez).
             covers::clean_console_images(&dir);
+            let dir2 = dir.clone();
+            std::thread::spawn(move || thumbs::trim(&dir2));
             // Emuladores portables: junto al ejecutable, en los recursos del instalador y en la carpeta de datos.
             let mut emu_dirs = vec![];
             if let Ok(exe) = std::env::current_exe() {
@@ -1086,7 +1194,8 @@ pub fn run() {
             pad_map_set,
             set_game_user,
             set_game_meta,
-            game_spine,
+            game_art,
+            local_spines,
             open_downloads,
             game_images,
             download_back,

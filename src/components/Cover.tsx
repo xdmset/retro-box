@@ -1,5 +1,5 @@
-import { useState, type CSSProperties } from "react";
-import { fileUrl } from "../api";
+import { useState, type CSSProperties, type SyntheticEvent } from "react";
+import { thumbUrl } from "../api";
 
 // Caja de juego con el formato de su consola. Si hay portada real, se muestra dentro del marco;
 // si no, se dibuja un arte generado con colores derivados del juego.
@@ -56,6 +56,12 @@ export function gameColors(id: string) {
   return { bg, fg, fg2, ink, art: ARTS[(h >> 8) % ARTS.length] };
 }
 
+/** Franja de cada consola: color, tinta y nombre (también la usa la caja 3D en lo que no tiene imagen real). */
+export function brandOf(fmt: string): { band: string; ink: string; label: string } {
+  const { band, ink, label } = FRAME[fmt] ?? FRAME.ps2;
+  return { band, ink, label };
+}
+
 export function coverRatio(fmt: string): number {
   return RATIO[fmt] ?? 0.7;
 }
@@ -75,8 +81,7 @@ interface Props {
 }
 
 export function Cover({ id, title, fmt, h, image, className }: Props) {
-  const src = fileUrl(image);
-  if (src) return <RealCover src={src} fmt={fmt} h={h} className={className} />;
+  if (image) return <RealCover path={image} fmt={fmt} h={h} className={className} />;
   const f = FRAME[fmt] ?? FRAME.ps2;
   const w = Math.round(h * coverRatio(fmt));
   const c = gameColors(id);
@@ -138,46 +143,48 @@ export function Cover({ id, title, fmt, h, image, className }: Props) {
   );
 }
 
-// Franja impresa en el borde izquierdo del frente (logotipo, clasificación). En las tarjetas grandes se
-// recorta para que solo se vea el arte de la portada.
-const HERO_CROP: Record<string, number> = {};
+/** Proporción de las portadas ya vistas: al volver a aparecer no "brincan" mientras cargan. */
+const ratios = new Map<string, number>();
+
+/** Portada en miniatura: se pide del tamaño que se va a ver. */
+function useThumb(path: string, w: number, base: number) {
+  const [ratio, setRatio] = useState(ratios.get(path) ?? base);
+  return {
+    ratio,
+    src: thumbUrl(path, w) ?? undefined,
+    onLoad: (e: SyntheticEvent<HTMLImageElement>) => {
+      const i = e.currentTarget;
+      if (!i.naturalHeight) return;
+      const r = i.naturalWidth / i.naturalHeight;
+      ratios.set(path, r);
+      setRatio(r);
+    },
+  };
+}
 
 /** Portada real: la caja toma la proporción de la imagen para mostrarla completa
  *  (logotipo de la consola, clasificación, todo), sin franjas dibujadas encima. */
-function RealCover({ src, fmt, h, className }: { src: string; fmt: string; h: number; className?: string }) {
+function RealCover({ path, fmt, h, className }: { path: string; fmt: string; h: number; className?: string }) {
   const base = coverRatio(fmt);
-  const [ratio, setRatio] = useState(base);
   // Si la imagen es mucho más ancha que la caja de su consola, se baja la altura para no invadir a los vecinos.
   const max = base * 1.2;
+  const { ratio, ...img } = useThumb(path, h * max, base);
   const height = ratio > max ? Math.round((h * max) / ratio) : h;
   const width = Math.round(height * ratio);
   return (
     <div className={`cover real ${className ?? ""}`} style={{ width, height, borderRadius: 6 }}>
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onLoad={(e) => { const i = e.currentTarget; if (i.naturalHeight) setRatio(i.naturalWidth / i.naturalHeight); }}
-      />
+      <img {...img} alt="" loading="lazy" decoding="async" draggable={false} />
       <div className="cover-glare" />
     </div>
   );
 }
 
-/** Solo la portada frontal (sin franja lateral impresa), con el tamaño de la propia imagen. */
-export function HeroCover({ image, fmt, h }: { image: string; fmt: string; h: number }) {
-  const crop = HERO_CROP[fmt] ?? 0;
-  const [ratio, setRatio] = useState(1);
+/** Solo la portada frontal, con el tamaño de la propia imagen. */
+export function HeroCover({ image, h }: { image: string; h: number }) {
+  const { ratio, ...img } = useThumb(image, h * 1.4, 1);
   return (
-    <div className="hero-cover" style={{ height: h, width: Math.round(h * ratio * (1 - crop)) }}>
-      <img
-        src={fileUrl(image) ?? undefined}
-        alt=""
-        draggable={false}
-        style={{ height: "100%", position: "absolute", right: 0, top: 0, maxWidth: "none" }}
-        onLoad={(e) => { const i = e.currentTarget; if (i.naturalHeight) setRatio(i.naturalWidth / i.naturalHeight); }}
-      />
+    <div className="hero-cover" style={{ height: h, width: Math.round(h * ratio) }}>
+      <img {...img} alt="" decoding="async" draggable={false} style={{ height: "100%", position: "absolute", right: 0, top: 0, maxWidth: "none" }} />
     </div>
   );
 }

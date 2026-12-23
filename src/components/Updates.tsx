@@ -143,11 +143,13 @@ export function WhatsNew() {
     if (version && !last) app.saveSettings({ ...settings, last_version: version });
   }, [version, last]);
   const close = () => { if (version) app.saveSettings({ ...settings, last_version: version }); };
+  const shown = !!version && !!last && last !== version;
   useEffect(() => {
+    if (!shown) return;
     window.addEventListener("rb-close", close);
     return () => window.removeEventListener("rb-close", close);
   });
-  if (!version || !last || last === version) return null;
+  if (!shown) return null;
   const changes = changesSince(last, version);
   return createPortal(
     <div className="overlay dim" data-modal>

@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Banco de pruebas del motor de cajas 3D (npm run simulador → http://localhost:1499/scripts/simulador/caja3d.html). -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Caja 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0a0c; color: #eee; font: 14px Inter, sans-serif; }
+  body.claro { background: #f3f3f1; color: #222; }
+  #lienzo { width: 100vw; height: 100vh; }
+  #lienzo canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+</style>
+</head>
+<body>
+<div id="lienzo"></div>
+<script type="module">
+  import "@fontsource/chakra-petch/700.css";
+  import "@fontsource/press-start-2p/400.css";
+  import { getStage } from "/src/box3d/engine.ts";
+  import { frameTime, measureRefresh } from "/src/refresh.ts";
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("t") === "claro") document.body.classList.add("claro");
+  // hz=30: como en una tele que refresca 30 veces por segundo.
+  if (p.get("hz")) { window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 1000 / Number(p.get("hz"))); window.cancelAnimationFrame = clearTimeout; }
+  window.refresco = async () => { await measureRefresh(); return frameTime(); };
+  const stage = getStage();
+  window.stage = stage;
+  const lienzo = document.getElementById("lienzo");
+  stage.attach(lienzo, { viewer: p.get("visor") === "1", onState: (s) => { window.estado = s; } });
+  stage.setDark(lienzo, p.get("t") !== "claro");
+  const u = (x) => (x ? "/@fs" + encodeURI(x) : null);
+  // `load` (y no `show`) para poder esperar a que esté lista.
+  window.mostrar = (o) => stage.load({ id: String(Math.random()), title: "Juego", fmt: "ps2", system: "ps2", brand: { band: "#0B0B10", ink: "#E9E9F2", label: "PS2" }, colors: { bg: "#1A1240", fg: "#FF5FA2" }, discs: 1, coin: "INSERTA MONEDA", text: "", ...o, front: u(o.front), back: u(o.back), spine: u(o.spine), disc: u(o.disc), cart: u(o.cart), marquee: u(o.marquee), shots: (o.shots ?? []).map(u) });
+  /** Pone la pose exacta y dibuja un cuadro (para capturas). */
+  window.pose = (yaw, pitch, abrir = 0, sacar = abrir) => {
+    const s = stage;
+    s.yaw = yaw; s.pitch = pitch; s.enter.set(1); s.px.set(0); s.py.set(0); s.open.set(abrir); s.lift.set(sacar); s.touched = performance.now();
+    cancelAnimationFrame(s.raf); s.raf = 0;
+    s.built.model.tick?.(0, 0.05); s.built.model.tick?.(0, 1);
+    s.place(); s.contact.render(s.renderer, s.scene, s.holder, s.floor); s.renderer.render(s.scene, s.camera);
+  };
+  window.listo = true;
+</script>
+</body>
+</html>

@@ -67,6 +67,40 @@ struct RawPress {
     pad: usize,
 }
 
+/// Palanca derecha y gatillos, para girar y acercar la caja 3D.
+#[derive(Clone, Copy, Serialize, PartialEq)]
+struct Stick {
+    /// -1 a 1: izquierda/derecha y abajo/arriba.
+    x: f32,
+    y: f32,
+    /// -1 (LT) a 1 (RT).
+    z: f32,
+}
+
+/// Quita la zona muerta sin dar un brinco al salir de ella.
+fn dead(v: f32, zone: f32) -> f32 {
+    if v.abs() <= zone { 0.0 } else { v.signum() * ((v.abs() - zone) / (1.0 - zone)).min(1.0) }
+}
+
+/// Lo que marca ahora el control que se esté moviendo (se redondea para no mandar cambios que no se notan).
+fn read_stick(g: &Gilrs) -> Stick {
+    let round = |v: f32| (v * 50.0).round() / 50.0;
+    for (_, gp) in g.gamepads().filter(|(_, gp)| gp.is_connected()) {
+        let trigger = |b: Button| gp.button_data(b).map(|d| d.value()).unwrap_or(0.0);
+        let s = Stick {
+            x: round(dead(gp.value(Axis::RightStickX), 0.2)),
+            y: round(dead(gp.value(Axis::RightStickY), 0.2)),
+            z: round(dead(trigger(Button::RightTrigger2), 0.1) - dead(trigger(Button::LeftTrigger2), 0.1)),
+        };
+        if s != STILL {
+            return s;
+        }
+    }
+    STILL
+}
+
+const STILL: Stick = Stick { x: 0.0, y: 0.0, z: 0.0 };
+
 fn map_button(b: Button) -> Option<&'static str> {
     Some(match b {
         Button::South => "A",
@@ -115,6 +149,7 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, pads: Pads) {
         // Dirección mantenida por cada control (botón, inicio, último disparo).
         let mut held: HashMap<(usize, &'static str), (Instant, Instant)> = HashMap::new();
         let mut stick: HashMap<usize, Option<&'static str>> = HashMap::new();
+        let mut right = STILL;
         loop {
             while let Some(ev) = gilrs.next_event() {
                 let pad = usize::from(ev.id);
@@ -173,6 +208,12 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, pads: Pads) {
                 last_sync = Instant::now();
             }
             if !paused.load(Ordering::Relaxed) {
+                // Solo se avisa cuando cambia: la interfaz sigue girando con el último valor.
+                let now = read_stick(&gilrs);
+                if now != right {
+                    right = now;
+                    let _ = app.emit("pad-stick", now);
+                }
                 let n = Instant::now();
                 for ((pad, name), (start, last)) in held.iter_mut() {
                     let wait = if last == start { FIRST_REPEAT } else { NEXT_REPEAT };
@@ -187,4 +228,18 @@ pub fn spawn(app: AppHandle, paused: Arc<AtomicBool>, pads: Pads) {
             std::thread::sleep(Duration::from_millis(12));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dead_zone() {
+        assert_eq!(dead(0.15, 0.2), 0.0);
+        assert_eq!(dead(-0.2, 0.2), 0.0);
+        assert!(dead(0.21, 0.2) < 0.02);
+        assert_eq!(dead(1.0, 0.2), 1.0);
+        assert_eq!(dead(-1.0, 0.2), -1.0);
+    }
 }

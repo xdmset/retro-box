@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::collections::HashSet;
 use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 pub struct EmuDef {
     pub key: &'static str,
@@ -110,15 +113,34 @@ fn find_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
         .map(|e| e.into_path())
 }
 
+/// Programas de Flatpak instalados (y cuándo se preguntó).
+static FLATPAK: Mutex<Option<(Instant, HashSet<String>)>> = Mutex::new(None);
+
+/// ¿Está instalado con Flatpak? La lista se pide una vez para todos los emuladores y se recuerda unos
+/// segundos: preguntar uno por uno abría 16 procesos cada vez que se guardaba un ajuste.
 fn flatpak_installed(id: &str) -> bool {
     if cfg!(windows) {
         return false;
     }
-    Command::new("flatpak")
-        .args(["info", id])
+    let mut cache = FLATPAK.lock().unwrap();
+    if let Some((t, apps)) = cache.as_ref() {
+        if t.elapsed() < Duration::from_secs(10) {
+            return apps.contains(id);
+        }
+    }
+    let apps: HashSet<String> = Command::new("flatpak")
+        .args(["list", "--app", "--columns=application"])
         .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default();
+    let found = apps.contains(id);
+    *cache = Some((Instant::now(), apps));
+    found
+}
+
+/// Olvida la lista de Flatpak (después de instalar algo).
+pub fn forget_flatpak() {
+    *FLATPAK.lock().unwrap() = None;
 }
 
 fn from_program(p: PathBuf, label: String) -> Resolved {
